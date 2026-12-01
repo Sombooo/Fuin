@@ -9,11 +9,64 @@
 
   const CHANGELOG_ENTRIES = [
     {
+      version: '1.0.0-beta.13',
+      tag: 'v1.0.0-beta.13',
+      date: 'Aralık 2026',
+      dateEn: 'December 2026',
+      isCurrent: true,
+      title: 'Proton Pass CSV & JSON İçe Aktarımı, Güvenlik Sertleştirmesi & Proton Mail Autofill',
+      titleEn: 'Proton Pass CSV & JSON Import, Security Hardening & Proton Mail Autofill',
+      summary: 'Proton Pass CSV ve JSON (vaults) formatları için tam içe aktarım desteği, lansman öncesi çekirdek/eklenti/LAN güvenlik sertleştirmesi, mobilde Proton Mail otomatik doldurma eşleşmesi ve Ayarlar içine Fuin Destek kartı eklenir.',
+      summaryEn: 'Adds full Proton Pass CSV and JSON export support, pre-launch core/extension/LAN security hardening, Proton Mail Android autofill package matching, and a quiet Support Fuin card in Settings.',
+      highlights: [
+        {
+          badge: 'vault',
+          badgeText: 'PROTON PASS AKTARIMI',
+          badgeTextEn: 'PROTON PASS IMPORT',
+          icon: 'key',
+          title: 'Proton Pass CSV & JSON (Kasa, E-posta, 2FA, Kart & Not)',
+          titleEn: 'Proton Pass CSV & JSON (Vaults, Email, 2FA, Cards & Notes)',
+          desc: 'Proton Pass CSV dışa aktarımlarında username sütunu boşken email sütununun düşmesi sorunu çözüldü; vault kategorileri, çoklu URL\'ler, notlar, kredi kartları ve Proton JSON (data.json) desteği prototype pollution korumasıyla eklendi.',
+          descEn: 'Fixes missing email identifiers when Proton Pass CSV leaves username blank; maps vault categories, multi-URLs, notes, credit cards, and Proton JSON (data.json) with prototype pollution guards.'
+        },
+        {
+          badge: 'security',
+          badgeText: 'ÇEKİRDEK GÜVENLİK',
+          badgeTextEn: 'CORE SECURITY',
+          icon: 'shield-check',
+          title: 'LAN Replay Sertleştirmesi, Çift Dosyalı Rollback & Pano Temizliği',
+          titleEn: 'LAN Replay Hardening, Dual-File Rollback & Managed Clipboard Wipe',
+          desc: 'LAN eşitlemede kanonik hex nonce ve sonlu zaman damgası doğrulaması zorunlu kılındı; kurtarma çifti için atomik .stage geri alma, kilit/çıkışta SHA-256 kontrollü pano temizliği ve güncelleyicide 60 sn duraksama koruması eklendi.',
+          descEn: 'Enforces canonical hex nonces and finite timestamps in LAN sync; adds dual-file atomic rollback for recovery pairs, constant-time clipboard clearing on lock/quit, and a 60s updater stall guard.'
+        },
+        {
+          badge: 'extension',
+          badgeText: 'EKLENTİ & KÖPRÜ',
+          badgeTextEn: 'EXTENSION & BRIDGE',
+          icon: 'puzzle',
+          title: 'Üst Çerçeve İzolasyonu, CSS Clickjacking Filtresi & Wrapper Güvenliği',
+          titleEn: 'Top-Frame Isolation, CSS Clickjacking Filter & Wrapper Hardening',
+          desc: 'Tarayıcı eklentisi yalnızca frameId: 0 ile haberleşir, şeffaf/gizli overflow tuzaklarını eler ve genişletilmiş multi-tenant alan adı izolasyonu uygular; Native Host kurulum betiği yol enjeksiyonu ve symlinklere karşı sertleştirildi.',
+          descEn: 'Restricts extension tab messaging to frameId: 0, filters hidden/transparent overflow traps, expands multi-tenant isolation, and hardens Native Host wrapper scripts against path injection and symlinks.'
+        },
+        {
+          badge: 'mobile',
+          badgeText: 'MOBİL & DESTEK',
+          badgeTextEn: 'MOBILE & SUPPORT',
+          icon: 'heart',
+          title: 'Proton Mail Android Autofill, Minimum İzinler & Destek Kartı',
+          titleEn: 'Proton Mail Android Autofill, Minimal Permissions & Support Card',
+          desc: 'Mobilde ch.protonmail.android için sertifika korumalı alan adı eşleşmesi ve Compose sanal alan algılaması eklendi; gereksiz Android izinleri manifestten kaldırıldı ve Ayarlar altına sade Fuin\'i Destekle kartı konuldu.',
+          descEn: 'Adds APK-cert-gated ch.protonmail.android domain matching and Compose leaf input detection on Android, strips unused manifest permissions via tools:node="remove", and adds a quiet Support Fuin card in Settings.'
+        }
+      ]
+    },
+    {
       version: '1.0.0-beta.12',
       tag: 'v1.0.0-beta.12',
       date: 'Kasım 2026',
       dateEn: 'November 2026',
-      isCurrent: true,
+      isCurrent: false,
       title: 'Native Android Pano Güvenliği, Uygulama İçi Güncelleyici & Acil Durum Kiti Düzeltmeleri',
       titleEn: 'Native Android Clipboard Security, In-App Updater Reliability & Emergency Kit Fixes',
       summary: 'Fuin Mobile için native EXTRA_IS_SENSITIVE + AlarmManager + clearPrimaryClip() pano koruması, Masaüstü uygulama içi güncelleyicide çift tıklama/atomik indirme düzeltmesi, Acil Durum Kiti kurtarma anahtarı senkronizasyonu ve sadeleştirilmiş eklenti ayarları sunar.',

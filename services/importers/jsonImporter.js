@@ -403,6 +403,187 @@
     return { entries: entries, categories: categories };
   }
 
+  function formatProtonExpiry(rawExp) {
+    if (typeof rawExp !== 'string' && typeof rawExp !== 'number') return '';
+    var s = String(rawExp).trim();
+    if (!s) return '';
+    var ymd = s.match(/^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?$/);
+    if (ymd) {
+      return ymd[2].padStart(2, '0') + '/' + ymd[1].slice(-2);
+    }
+    var mmyy = s.match(/^(\d{1,2})[-/](\d{2,4})$/);
+    if (mmyy) {
+      return mmyy[1].padStart(2, '0') + '/' + mmyy[2].slice(-2);
+    }
+    return '';
+  }
+
+  function normalizeProtonTimestamp(val) {
+    var n = Number(val);
+    if (typeof n !== 'number' || !isFinite(n) || n <= 0) return undefined;
+    return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
+  }
+
+  function protonItemToEntry(item, vaultName, options) {
+    if (!item || typeof item !== 'object') return null;
+    if (item.state === 2) return null; // Skip trashed items
+    var data = item.data;
+    if (!data || typeof data !== 'object') return null;
+
+    options = options || {};
+    var defaultCat = options.defaultCategory || 'Diğer';
+    var meta = (data.metadata && typeof data.metadata === 'object') ? data.metadata : {};
+    var content = (data.content && typeof data.content === 'object') ? data.content : {};
+    var itemType = String(data.type || '').trim().toLowerCase();
+    var title = String(meta.name || '').trim();
+    var notes = meta.note != null ? String(meta.note) : '';
+    var category = String(vaultName || defaultCat).trim() || defaultCat;
+    var fav = Boolean(item.pinned);
+    var created = normalizeProtonTimestamp(item.createTime);
+    var updated = normalizeProtonTimestamp(item.modifyTime);
+
+    if (itemType === 'login') {
+      var rawUsername = content.itemUsername != null
+        ? String(content.itemUsername).trim()
+        : (content.username != null ? String(content.username).trim() : '');
+      var rawEmail = content.itemEmail != null
+        ? String(content.itemEmail).trim()
+        : (content.email != null ? String(content.email).trim() : '');
+      var username = rawUsername || rawEmail;
+      if (rawUsername && rawEmail && rawUsername.toLowerCase() !== rawEmail.toLowerCase()) {
+        if (notes.toLowerCase().indexOf(rawEmail.toLowerCase()) === -1) {
+          notes = notes ? (notes + '\nEmail: ' + rawEmail) : ('Email: ' + rawEmail);
+        }
+      }
+
+      var password = content.password != null ? String(content.password) : '';
+      var url = '';
+      if (Array.isArray(content.urls)) {
+        for (var ui = 0; ui < content.urls.length; ui++) {
+          if (typeof content.urls[ui] === 'string' && content.urls[ui].trim()) {
+            url = content.urls[ui].trim();
+            break;
+          }
+        }
+      } else if (typeof content.url === 'string' && content.url.trim()) {
+        url = content.url.trim();
+      }
+
+      if (!title && url) {
+        title = deriveTitleFromUrl(url);
+      }
+      if (!title || !password) return null;
+
+      var totp = (content.totpUri != null
+        ? String(content.totpUri)
+        : (content.totp != null ? String(content.totp) : '')).trim();
+
+      return buildNormalizedEntry({
+        type: 'login',
+        title: title,
+        username: username,
+        password: password,
+        url: url,
+        notes: notes,
+        totp: totp,
+        category: category,
+        fav: fav,
+        created: created,
+        updated: updated
+      }, options);
+    }
+
+    if (itemType === 'note') {
+      if (!title || !notes) return null;
+      return buildNormalizedEntry({
+        type: 'note',
+        title: title,
+        notes: notes,
+        secureNote: notes,
+        category: category,
+        fav: fav,
+        created: created,
+        updated: updated
+      }, options);
+    }
+
+    if (itemType === 'creditcard' || itemType === 'credit_card') {
+      var cardholderName = String(content.cardholderName || '').trim();
+      var cardNumber = String(content.number || '').trim();
+      var cardExpiry = formatProtonExpiry(content.expirationDate);
+      var cardCvv = String(content.verificationNumber || '').trim();
+      var cardPin = String(content.pin || '').trim();
+      var cardBrand = sanitizeCardBrand(String(content.cardType || content.brand || '').trim());
+      if (!title) title = cardBrand || cardholderName;
+      if (!title || !(cardNumber || cardholderName || notes)) return null;
+
+      return buildNormalizedEntry({
+        type: 'card',
+        title: title,
+        notes: notes,
+        category: category,
+        fav: fav,
+        created: created,
+        updated: updated,
+        cardholderName: cardholderName,
+        cardNumber: cardNumber,
+        cardExpiry: cardExpiry,
+        cardCvv: cardCvv,
+        cardPin: cardPin,
+        cardBrand: cardBrand
+      }, options);
+    }
+
+    return null;
+  }
+
+  /**
+   * Parse Proton Pass JSON export (data.json).
+   * @param {object} parsed JSON object.
+   * @param {object} [options] Import options.
+   * @returns {{ entries: object[], categories: string[] }}
+   */
+  function importProtonJSON(parsed, options) {
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('Geçersiz Proton Pass JSON verisi');
+    }
+    if (parsed.encrypted === true) {
+      throw new Error('Bitwarden şifreli JSON dışa aktarımı desteklenmemektedir. Lütfen Bitwarden üzerinden şifrelenmemiş (unencrypted) JSON veya CSV olarak aktarın.');
+    }
+    if (!parsed.vaults || typeof parsed.vaults !== 'object' || Array.isArray(parsed.vaults)) {
+      throw new Error('Proton Pass JSON "vaults" nesnesi bulunamadı');
+    }
+
+    var entries = [];
+    var categories = [];
+    var now = Date.now();
+    var entryOpts = Object.assign({}, options, { now: now });
+    var vaultKeys = Object.keys(parsed.vaults);
+
+    for (var vi = 0; vi < vaultKeys.length; vi++) {
+      var vk = vaultKeys[vi];
+      if (vk === '__proto__' || vk === 'constructor' || vk === 'prototype') continue;
+      if (!Object.prototype.hasOwnProperty.call(parsed.vaults, vk)) continue;
+      var vault = parsed.vaults[vk];
+      if (!vault || typeof vault !== 'object') continue;
+
+      var vaultName = typeof vault.name === 'string' ? vault.name.trim() : '';
+      if (vaultName && categories.indexOf(vaultName) === -1) {
+        categories.push(vaultName);
+      }
+      if (!Array.isArray(vault.items)) continue;
+
+      for (var ii = 0; ii < vault.items.length; ii++) {
+        var entry = protonItemToEntry(vault.items[ii], vaultName, entryOpts);
+        if (entry) {
+          entries.push(entry);
+        }
+      }
+    }
+
+    return { entries: entries, categories: categories };
+  }
+
   /**
    * Parse Fuin native JSON export.
    * @param {object|Array} parsed JSON object or array.
@@ -478,6 +659,9 @@
     if (parsed && typeof parsed === 'object' && (parsed.items || (parsed.folders && !parsed.entries))) {
       format = 'bitwarden';
       result = importBitwardenJSON(parsed, options);
+    } else if (parsed && typeof parsed === 'object' && parsed.vaults && typeof parsed.vaults === 'object' && !Array.isArray(parsed.vaults) && !parsed.entries) {
+      format = 'proton';
+      result = importProtonJSON(parsed, options);
     } else {
       format = 'fuin';
       result = importFuinJSON(parsed, options);
@@ -539,8 +723,10 @@
   return {
     importJSON: importJSON,
     importBitwardenJSON: importBitwardenJSON,
+    importProtonJSON: importProtonJSON,
     importFuinJSON: importFuinJSON,
     bitwardenItemToEntry: bitwardenItemToEntry,
+    protonItemToEntry: protonItemToEntry,
     fuinItemToEntry: fuinItemToEntry,
     generateUUID: generateUUID
   };

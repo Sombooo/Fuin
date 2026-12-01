@@ -161,9 +161,22 @@
     password: ['password', 'login_password', 'pass', 'secret', 'user_password', 'şifre', 'sifre', 'parola'],
     notes: ['notes', 'note', 'extra', 'comments', 'comment', 'description', 'not', 'notlar', 'açıklama'],
     totp: ['totp', 'login_totp', 'otpauth', 'one-time password', 'otp', '2fa', 'authenticator'],
-    category: ['category', 'grouping', 'folder', 'group', 'type', 'vault', 'kategori'],
+    category: ['category', 'grouping', 'folder', 'group', 'vault', 'type', 'kategori'],
     favorite: ['favorite', 'fav', 'starred', 'favori']
   };
+
+  function extractPrimaryCsvUrl(rawUrl) {
+    var trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return '';
+    if (/[\r\n]/.test(trimmed) || /,\s*(?:https?|androidapp|android):\/\//i.test(trimmed)) {
+      var parts = trimmed.split(/[\r\n]+|,\s*(?=(?:https?|androidapp|android):\/\/)/i);
+      for (var i = 0; i < parts.length; i++) {
+        var candidate = String(parts[i] || '').trim();
+        if (candidate) return candidate;
+      }
+    }
+    return trimmed;
+  }
 
   /**
    * Build column mapping from normalized header names.
@@ -177,10 +190,12 @@
         title: -1,
         url: -1,
         username: -1,
+        email: -1,
         password: -1,
         notes: -1,
         totp: -1,
         category: -1,
+        type: -1,
         favorite: -1
       };
     }
@@ -194,10 +209,12 @@
       title: -1,
       url: -1,
       username: -1,
+      email: -1,
       password: -1,
       notes: -1,
       totp: -1,
       category: -1,
+      type: -1,
       favorite: -1
     };
 
@@ -228,6 +245,16 @@
       map.totp = idx('otpauth') > -1 ? idx('otpauth') : idx('one-time password');
       map.category = idx('category') > -1 ? idx('category') : idx('type');
       map.favorite = idx('favorite');
+    } else if (format === 'proton') {
+      map.title = idx('name') > -1 ? idx('name') : idx('title');
+      map.url = idx('url');
+      map.username = idx('username');
+      map.email = idx('email');
+      map.password = idx('password');
+      map.notes = idx('note') > -1 ? idx('note') : idx('notes');
+      map.totp = idx('totp');
+      map.category = idx('vault') > -1 ? idx('vault') : idx('category');
+      map.type = idx('type');
     } else if (format === 'chrome') {
       map.title = idx('name');
       map.url = idx('url');
@@ -260,6 +287,24 @@
       }
     }
 
+    // Preserve secondary email & type columns for all formats (e.g., Proton Pass / generic CSVs)
+    if (map.email === -1) {
+      var emailCols = ['email', 'e-posta', 'eposta'];
+      for (var ei = 0; ei < emailCols.length; ei++) {
+        var eFound = idx(emailCols[ei]);
+        if (eFound > -1 && eFound !== map.username) {
+          map.email = eFound;
+          break;
+        }
+      }
+    }
+    if (map.type === -1) {
+      var tFound = idx('type');
+      if (tFound > -1 && tFound !== map.category) {
+        map.type = tFound;
+      }
+    }
+
     return map;
   }
 
@@ -282,7 +327,8 @@
     };
 
     var title = (get('title') || get('site') || '').trim();
-    var url = (get('url') || '').trim();
+    var url = extractPrimaryCsvUrl(get('url'));
+    var rawType = (get('type') || '').trim().toLowerCase();
 
     // Fallback: Use android:// package name or URL hostname/string as title if title is empty
     if (!title && url) {
@@ -291,14 +337,16 @@
 
     // Password: preserve exact internal whitespace (do NOT trim)
     var password = get('password');
-
-    // Entry MUST have at least title and password
-    if (!title || !password) {
-      return null;
+    var rawUsername = (get('username') || '').trim();
+    var rawEmail = (get('email') || '').trim();
+    var username = rawUsername || rawEmail;
+    var notes = get('notes') || get('note') || '';
+    if (rawUsername && rawEmail && rawUsername.toLowerCase() !== rawEmail.toLowerCase()) {
+      if (notes.toLowerCase().indexOf(rawEmail.toLowerCase()) === -1) {
+        notes = notes ? (notes + '\nEmail: ' + rawEmail) : ('Email: ' + rawEmail);
+      }
     }
 
-    var username = (get('username') || '').trim();
-    var notes = get('notes') || get('note') || '';
     var totp = (get('totp') || '').trim();
     var category = String(get('category') || options.defaultCategory || 'Diğer').trim() || 'Diğer';
     var rawFav = get('favorite');
@@ -307,6 +355,37 @@
     var now = typeof options.now === 'number' && !isNaN(options.now) ? options.now : Date.now();
     var id = typeof options.generateId === 'function' ? options.generateId() : generateUUID();
     if (!id || typeof id !== 'string') id = generateUUID();
+
+    if (rawType === 'note' || rawType === 'securenote' || rawType === 'secure_note') {
+      if (!password && !username && title && notes.trim()) {
+        return {
+          id: id,
+          type: 'note',
+          title: title,
+          site: title,
+          username: '',
+          password: '',
+          url: '',
+          notes: notes,
+          note: notes,
+          secureNote: notes,
+          totp: '',
+          category: category,
+          fav: fav,
+          isDeleted: false,
+          deletedAt: null,
+          created: now,
+          createdAt: now,
+          updated: now,
+          updatedAt: now
+        };
+      }
+    }
+
+    // Entry MUST have at least title and password
+    if (!title || !password) {
+      return null;
+    }
 
     return {
       id: id,
@@ -333,7 +412,7 @@
    * Import all entries from a raw CSV text.
    * @param {string} text Full CSV file content.
    * @param {object} [options] Import options.
-   * @param {string} [options.format] Force specific format ('bitwarden', 'lastpass', '1password', 'chrome', 'fuin').
+   * @param {string} [options.format] Force specific format ('bitwarden', 'lastpass', '1password', 'proton', 'chrome', 'fuin').
    * @param {Array} [options.existingEntries] Current entries to check against for deduplication.
    * @param {string} [options.defaultCategory='Diğer'] Default category name.
    * @returns {{ format: string, entries: object[], totalRows: number, count: number, skippedCount: number }}
@@ -351,10 +430,18 @@
 
     var existingEntries = Array.isArray(options.existingEntries) ? options.existingEntries : [];
     var isDuplicate = function (candidate) {
+      var candType = candidate.type || 'login';
       return existingEntries.some(function (e) {
-        return e && !e.isDeleted && (!e.type || e.type === 'login') &&
-          (e.site === candidate.site || e.title === candidate.title) &&
-          (e.username || '') === (candidate.username || '') &&
+        if (!e || e.isDeleted) return false;
+        var eType = e.type || 'login';
+        if (eType !== candType) return false;
+        if (e.site !== candidate.site && e.title !== candidate.title) return false;
+        if (candType === 'note') {
+          var eNote = e.secureNote != null ? String(e.secureNote) : String(e.note || e.notes || '');
+          var cNote = candidate.secureNote != null ? String(candidate.secureNote) : String(candidate.note || candidate.notes || '');
+          return eNote === cNote;
+        }
+        return (e.username || '') === (candidate.username || '') &&
           (e.password || '') === (candidate.password || '');
       });
     };

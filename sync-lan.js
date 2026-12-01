@@ -233,6 +233,13 @@ function encryptLanPayload(dataObj, pairKeyBuffer) {
  * @param {Buffer} pairKeyBuffer - Exactly 32 bytes Buffer
  * @returns {any} Decrypted parsed JSON or Buffer
  */
+function normalizeHexNonce(nonce) {
+  if (typeof nonce !== 'string' || !/^[0-9a-f]{48}$/i.test(nonce)) {
+    throw new TypeError('SYNC_LAN: Invalid nonce format (expected 48 hex chars)');
+  }
+  return nonce.toLowerCase();
+}
+
 function decryptLanPayload(packet, pairKeyBuffer) {
   if (!packet || typeof packet.nonce !== 'string' || typeof packet.ciphertext !== 'string') {
     throw new TypeError('SYNC_LAN: Invalid packet format (expected nonce and ciphertext hex strings)');
@@ -241,7 +248,8 @@ function decryptLanPayload(packet, pairKeyBuffer) {
     throw new RangeError(`SYNC_LAN: pairKey must be a 32-byte Buffer (got ${pairKeyBuffer?.length})`);
   }
 
-  const nonceBuf = Buffer.from(packet.nonce, 'hex');
+  const canonicalNonce = normalizeHexNonce(packet.nonce);
+  const nonceBuf = Buffer.from(canonicalNonce, 'hex');
   const ciphertextBuf = Buffer.from(packet.ciphertext, 'hex');
 
   const decryptedPlaintext = syncCrypto.syncDecrypt(ciphertextBuf, pairKeyBuffer, nonceBuf, LAN_SYNC_AAD);
@@ -1245,7 +1253,15 @@ class EphemeralServer {
       return;
     }
 
-    if (this.usedNonces.has(nonce)) {
+    let canonicalNonce;
+    try {
+      canonicalNonce = normalizeHexNonce(nonce);
+    } catch {
+      this._sendJson(res, 400, { error: 'Malformed pair request nonce' });
+      return;
+    }
+
+    if (this.usedNonces.has(canonicalNonce)) {
       this._sendJson(res, 400, { error: 'Pair request replay detected (nonce already used)' });
       return;
     }
@@ -1262,7 +1278,7 @@ class EphemeralServer {
       }
       const keyBuf = Buffer.from(keyHex, 'hex');
       try {
-        decryptedProof = decryptLanPayload({ nonce, ciphertext }, keyBuf);
+        decryptedProof = decryptLanPayload({ nonce: canonicalNonce, ciphertext }, keyBuf);
         matchedKeyHex = keyHex;
         break;
       } catch {} finally {
@@ -1286,12 +1302,16 @@ class EphemeralServer {
       return;
     }
 
-    if (typeof decryptedProof.timestamp !== 'number' || Math.abs(Date.now() - decryptedProof.timestamp) > EPHEMERAL_TIMEOUT_MS) {
+    if (
+      typeof decryptedProof.timestamp !== 'number' ||
+      !Number.isFinite(decryptedProof.timestamp) ||
+      Math.abs(Date.now() - decryptedProof.timestamp) > EPHEMERAL_TIMEOUT_MS
+    ) {
       this._sendJson(res, 400, { error: 'Pair request timestamp missing or expired' });
       return;
     }
 
-    this.usedNonces.add(nonce);
+    this.usedNonces.add(canonicalNonce);
     // SYNC-02: NEVER fall back to unauthenticated outer body.deviceId
     const finalDeviceId = decryptedProof.deviceId.trim().slice(0, 128);
     const finalDeviceName = (typeof decryptedProof.deviceName === 'string' && decryptedProof.deviceName.trim())
@@ -1310,7 +1330,7 @@ class EphemeralServer {
       responseProof = encryptLanPayload({
         action: 'pair-ack',
         direction: 'response',
-        requestNonce: nonce,
+        requestNonce: canonicalNonce,
         desktopDeviceId: desktopId,
         timestamp: Date.now()
       }, ackKeyBuf);
@@ -1346,6 +1366,14 @@ class EphemeralServer {
       return;
     }
 
+    let canonicalNonce;
+    try {
+      canonicalNonce = normalizeHexNonce(nonce);
+    } catch {
+      this._sendJson(res, 400, { error: 'Malformed sync packet nonce' });
+      return;
+    }
+
     let pairKeyBuf = null;
     let matchedDeviceId = null;
     let decryptedPayload = null;
@@ -1359,7 +1387,7 @@ class EphemeralServer {
     if (confirmedDevice) {
       const candidateBuf = Buffer.from(confirmedDevice.pairKeyHex, 'hex');
       try {
-        decryptedPayload = decryptLanPayload({ nonce, ciphertext }, candidateBuf);
+        decryptedPayload = decryptLanPayload({ nonce: canonicalNonce, ciphertext }, candidateBuf);
         pairKeyBuf = candidateBuf;
         matchedDeviceId = confirmedDevice.deviceId;
       } catch {
@@ -1373,7 +1401,7 @@ class EphemeralServer {
         if (confirmedDevice && d.deviceId === confirmedDevice.deviceId) continue;
         const candidateBuf = Buffer.from(d.pairKeyHex, 'hex');
         try {
-          decryptedPayload = decryptLanPayload({ nonce, ciphertext }, candidateBuf);
+          decryptedPayload = decryptLanPayload({ nonce: canonicalNonce, ciphertext }, candidateBuf);
           pairKeyBuf = candidateBuf;
           matchedDeviceId = d.deviceId;
           break;
@@ -1390,7 +1418,7 @@ class EphemeralServer {
     }
 
     try {
-      if (this.usedNonces.has(nonce)) {
+      if (this.usedNonces.has(canonicalNonce)) {
         this._sendJson(res, 400, { error: 'Sync request replay detected (nonce already used)' });
         return;
       }
@@ -1404,16 +1432,17 @@ class EphemeralServer {
         return;
       }
 
-      // Replay attack guard: Validate timestamp freshness (max 120s window)
-      if (typeof decryptedPayload.timestamp === 'number') {
-        const timeDelta = Math.abs(Date.now() - decryptedPayload.timestamp);
-        if (timeDelta > 120000) {
-          this._sendJson(res, 400, { error: 'Sync request timestamp expired (replay protection)' });
-          return;
-        }
+      // Replay attack guard: Require finite numeric timestamp within max 120s window
+      if (
+        typeof decryptedPayload.timestamp !== 'number' ||
+        !Number.isFinite(decryptedPayload.timestamp) ||
+        Math.abs(Date.now() - decryptedPayload.timestamp) > 120000
+      ) {
+        this._sendJson(res, 400, { error: 'Sync request timestamp missing or expired (replay protection)' });
+        return;
       }
 
-      this.usedNonces.add(nonce);
+      this.usedNonces.add(canonicalNonce);
 
       if (!Array.isArray(decryptedPayload.entries)) {
         this._sendJson(res, 400, { error: 'Decrypted payload must contain entries array' });
@@ -1436,7 +1465,7 @@ class EphemeralServer {
       const responsePayload = {
         protocol: PROTOCOL_VERSION,
         direction: 'response',
-        requestNonce: nonce,
+        requestNonce: canonicalNonce,
         timestamp: Date.now(),
         entries: mergedEntries,
         stats: stats

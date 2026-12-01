@@ -73,8 +73,11 @@ function readMessages(onMessage) {
 }
 
 function writeMessage(obj) {
-  const json = Buffer.from(JSON.stringify(obj), 'utf8');
-  const len  = Buffer.alloc(4);
+  let json = Buffer.from(JSON.stringify(obj), 'utf8');
+  if (json.length > MAX_MSG_SIZE) {
+    json = Buffer.from(JSON.stringify({ error: 'response-too-large', hostProtocolVersion: PROTOCOL_VERSION, hostOk: true }), 'utf8');
+  }
+  const len = Buffer.alloc(4);
   len.writeUInt32LE(json.length, 0);
   process.stdout.write(Buffer.concat([len, json]));
 }
@@ -128,24 +131,29 @@ function forwardToFuin(request, cb) {
   }
 
   const socket = net.createConnection(socketPath);
-  let buf = '';
+  const chunks = [];
+  let totalBytes = 0;
   const reqId = request.id || crypto.randomBytes(8).toString('hex');
 
   socket.on('connect', () => {
     socket.write(JSON.stringify({ ...request, id: reqId, token }) + '\n');
   });
   socket.on('data', (chunk) => {
-    buf += chunk.toString('utf8');
-    if (buf.length > MAX_MSG_SIZE) {
+    const chunkBuf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += chunkBuf.length;
+    if (totalBytes > MAX_MSG_SIZE) {
       socket.destroy();
       return safeCb({ error: 'response-too-large' });
     }
-    const nl = buf.indexOf('\n');
+    chunks.push(chunkBuf);
+    const merged = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, totalBytes);
+    const nl = merged.indexOf(0x0a);
     if (nl >= 0) {
-      try { safeCb(JSON.parse(buf.slice(0, nl))); } catch { safeCb({ error: 'bad-response' }); }
+      try { safeCb(JSON.parse(merged.subarray(0, nl).toString('utf8'))); } catch { safeCb({ error: 'bad-response' }); }
       socket.end();
     }
   });
+  socket.on('close', () => safeCb({ error: 'connection-closed', hostProtocolVersion: PROTOCOL_VERSION, hostOk: true }));
   socket.on('error', () => safeCb({ error: 'fuin-not-running', hostProtocolVersion: PROTOCOL_VERSION, hostOk: true }));
   socket.on('timeout', () => { socket.destroy(); safeCb({ error: 'timeout' }); });
   socket.setTimeout(32000);
@@ -166,6 +174,15 @@ const ALLOWED_TYPES = new Set([
 
 function clampField(val, maxLen) {
   return String(val || '').slice(0, maxLen);
+}
+
+let inFlightCount = 0;
+let stdinEnded = false;
+
+function maybeExitOnDrain() {
+  if (stdinEnded && inFlightCount === 0) {
+    process.exit(0);
+  }
 }
 
 readMessages((msg) => {
@@ -221,8 +238,19 @@ readMessages((msg) => {
   } else if (msg.type === 'ping') {
     sanitized.timestamp = Date.now();
   }
-  forwardToFuin(sanitized, (result) => writeMessage(result));
+  inFlightCount++;
+  forwardToFuin(sanitized, (result) => {
+    try {
+      writeMessage(result);
+    } finally {
+      inFlightCount = Math.max(0, inFlightCount - 1);
+      maybeExitOnDrain();
+    }
+  });
 });
 
-// stdin kapanınca (tarayıcı eklentiyi/portu kapattı) sessizce çık
-process.stdin.on('end', () => process.exit(0));
+// stdin kapanınca (tarayıcı eklentiyi/portu kapattı) bekleyen yanıtlar bitince sessizce çık
+process.stdin.on('end', () => {
+  stdinEnded = true;
+  maybeExitOnDrain();
+});

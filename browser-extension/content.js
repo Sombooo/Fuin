@@ -25,16 +25,20 @@
           resolve(val);
         }
       };
+      const hasBrowserRuntime = typeof browser !== 'undefined' && typeof browser.runtime?.sendMessage === 'function';
       try {
-        const api = (typeof browser !== 'undefined' && browser.runtime && typeof browser.runtime.sendMessage === 'function')
-          ? browser
-          : chrome;
-        if (!api || !api.runtime || typeof api.runtime.sendMessage !== 'function') {
+        if (hasBrowserRuntime) {
+          browser.runtime.sendMessage(payload)
+            .then((res) => safeResolve(res !== undefined ? res : null))
+            .catch(() => safeResolve(null));
+          return;
+        }
+        if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') {
           safeResolve(null);
           return;
         }
-        const maybePromise = api.runtime.sendMessage(payload, (resp) => {
-          if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.lastError) {
+        const maybePromise = chrome.runtime.sendMessage(payload, (resp) => {
+          if (chrome.runtime?.lastError) {
             safeResolve(null);
             return;
           }
@@ -55,13 +59,17 @@
     'herokuapp.com', 'firebaseapp.com', 'fly.dev', 'render.com', 'onrender.com',
     'workers.dev', 'web.app', 'azurewebsites.net', 'cloudfront.net', 'railway.app',
     'up.railway.app', 'deno.dev', 'appspot.com', 'surge.sh', 'amplifyapp.com',
-    'elasticbeanstalk.com', 's3.amazonaws.com', 'fastly.net', 'b-cdn.net',
-    'ngrok-free.app', 'ngrok.io', 'glitch.me', 'myshopify.com',
-    '000webhostapp.com', 'pipedream.net', 'pantheonsite.io',
+    'elasticbeanstalk.com', 's3.amazonaws.com', 'amazonaws.com', 'on.aws',
+    'fastly.net', 'b-cdn.net', 'ngrok-free.app', 'ngrok-free.dev', 'ngrok.io',
+    'glitch.me', 'myshopify.com', '000webhostapp.com', 'pipedream.net', 'pantheonsite.io',
     'wixsite.com', 'ghost.io', 'substack.com', 'azureedge.net', 'trafficmanager.net',
-    'blob.core.windows.net', 'wordpress.com', 'blogspot.com', 'tumblr.com',
+    'blob.core.windows.net', 'core.windows.net', 'azurestaticapps.net',
+    'googleapis.com', 'cloudfunctions.net', 'r2.dev',
+    'wordpress.com', 'blogspot.com', 'tumblr.com',
     'itch.io', 'notion.site', 'webflow.io', 'replit.app', 'run.app',
-    'hf.space', 'trycloudflare.com', 'pythonanywhere.com'
+    'hf.space', 'trycloudflare.com', 'pythonanywhere.com',
+    'eu.org', 'uk.com', 'us.com', 'duckdns.org', 'ddns.net',
+    'csb.app', 'codesandbox.io', 'neocities.org', 'framer.app'
   ]);
 
   const COMPOUND_CCTLD_SLDS = new Set([
@@ -216,7 +224,8 @@
 
   function isVisibleInput(el) {
     if (!el || el.disabled || el.readOnly || el.hidden || el.type === 'hidden') return false;
-    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    const hasGetStyle = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function';
+    if (hasGetStyle) {
       try {
         const cs = window.getComputedStyle(el);
         if (cs) {
@@ -231,6 +240,29 @@
     if (!(rect.width > 1 && rect.height > 1)) return false;
     if (typeof rect.right === 'number' && rect.right <= 0) return false;
     if (typeof rect.bottom === 'number' && rect.bottom <= 0) return false;
+    if (typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth > 0 && typeof rect.left === 'number' && rect.left >= window.innerWidth) return false;
+    if (typeof window !== 'undefined' && typeof window.innerHeight === 'number' && window.innerHeight > 0 && typeof rect.top === 'number' && rect.top >= window.innerHeight) return false;
+
+    if (hasGetStyle) {
+      try {
+        let anc = el.parentElement;
+        let depth = 0;
+        while (anc && anc !== document.documentElement && depth < 32) {
+          const acs = window.getComputedStyle(anc);
+          if (acs) {
+            if (acs.display === 'none' || acs.visibility === 'hidden' || acs.visibility === 'collapse') return false;
+            const aop = parseFloat(acs.opacity);
+            if (!Number.isNaN(aop) && aop <= 0.05) return false;
+            if ((acs.overflow === 'hidden' || acs.overflow === 'clip') && typeof anc.getBoundingClientRect === 'function') {
+              const ancRect = anc.getBoundingClientRect();
+              if (ancRect && (ancRect.width <= 1 || ancRect.height <= 1)) return false;
+            }
+          }
+          anc = anc.parentElement;
+          depth++;
+        }
+      } catch {}
+    }
     return true;
   }
 
@@ -601,8 +633,12 @@
     }), 0);
   }
 
+  const ALLOWED_ACTIVE_FILL_TYPES = new Set(['', 'text', 'email', 'tel', 'password']);
+
   function findBestFillField() {
-    const activeEl = document.activeElement && document.activeElement.matches && document.activeElement.matches('input') ? document.activeElement : null;
+    const active = document.activeElement;
+    const activeType = active && active.tagName === 'INPUT' ? String(active.type || '').toLowerCase() : null;
+    const activeEl = (activeType !== null && ALLOWED_ACTIVE_FILL_TYPES.has(activeType)) ? active : null;
     if (activeEl && isVisibleInput(activeEl)) return activeEl;
 
     // 1. Önce sayfadaki görünür şifre alanını ara
@@ -772,10 +808,12 @@
       if (uField && uField.value && uField.value.trim()) {
         _lastTypedUsername = uField.value.trim();
       }
-    } else {
+    } else if (String(el.type || '').toLowerCase() !== 'search') {
       const meta = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute('autocomplete') || '') + ' ' + (el.placeholder || '')).toLowerCase();
-      if (el.type === 'email' || idNameRegex.test(meta) || (el.value && el.value.includes('@'))) {
-        if (el.value) _lastTypedUsername = el.value.trim();
+      const val = el.value ? el.value.trim() : '';
+      const looksLikeEmailVal = val.includes('@') && !/\s/.test(val) && val.length <= 128;
+      if (el.type === 'email' || idNameRegex.test(meta) || looksLikeEmailVal) {
+        if (val) _lastTypedUsername = val;
       }
     }
   }, true);
@@ -791,10 +829,12 @@
         _passwordDirty = true;
         _dirtyPasswordInputs.add(el);
       }
-    } else if (el.value) {
+    } else if (el.value && String(el.type || '').toLowerCase() !== 'search') {
       const meta = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute('autocomplete') || '') + ' ' + (el.placeholder || '')).toLowerCase();
-      if (el.type === 'email' || el.value.includes('@') || idNameRegex.test(meta)) {
-        _lastTypedUsername = el.value.trim();
+      const val = el.value.trim();
+      const looksLikeEmailVal = val.includes('@') && !/\s/.test(val) && val.length <= 128;
+      if (el.type === 'email' || looksLikeEmailVal || idNameRegex.test(meta)) {
+        _lastTypedUsername = val;
       }
     }
   }, true);
@@ -1002,7 +1042,7 @@
     }
   }
 
-  function isSavePromptVisibleAndUnobstructed(host) {
+  function isSavePromptVisibleAndUnobstructed(host, clickEvent) {
     if (!host || !host.isConnected || host.hidden) return false;
     if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
       try {
@@ -1013,9 +1053,32 @@
         if (cs.visibility !== 'visible') return false;
         if (cs.display === 'none') return false;
         if (cs.pointerEvents === 'none') return false;
+
+        for (const rootEl of [document.documentElement, document.body]) {
+          if (!rootEl) continue;
+          const rootCs = window.getComputedStyle(rootEl);
+          if (rootCs) {
+            const rootOp = parseFloat(rootCs.opacity);
+            if (!Number.isNaN(rootOp) && rootOp < 0.99) return false;
+            if (rootCs.display === 'none' || rootCs.visibility === 'hidden') return false;
+          }
+        }
       } catch {
         return false;
       }
+    }
+    if (
+      clickEvent &&
+      typeof clickEvent.clientX === 'number' && Number.isFinite(clickEvent.clientX) &&
+      typeof clickEvent.clientY === 'number' && Number.isFinite(clickEvent.clientY) &&
+      typeof document.elementsFromPoint === 'function'
+    ) {
+      try {
+        const stack = document.elementsFromPoint(clickEvent.clientX, clickEvent.clientY);
+        if (Array.isArray(stack) && stack.length > 0 && stack[0] !== host) {
+          return false;
+        }
+      } catch {}
     }
     return true;
   }
@@ -1303,7 +1366,7 @@
       textUnderlineOffset: '2px'
     });
     neverBtn.addEventListener('click', (e) => {
-      if (!e.isTrusted || !isSavePromptVisibleAndUnobstructed(host)) return;
+      if (!e.isTrusted || !isSavePromptVisibleAndUnobstructed(host, e)) return;
       _domainExcluded = true;
       markLocalDismissed(userInput.value.trim(), pwInput.value || candidate.password);
       userInput.value = '';
@@ -1354,7 +1417,7 @@
     });
 
     saveBtn.addEventListener('click', async (e) => {
-      if (!e.isTrusted || !isSavePromptVisibleAndUnobstructed(host)) return;
+      if (!e.isTrusted || !isSavePromptVisibleAndUnobstructed(host, e)) return;
       const finalUsername = userInput.value.trim();
       const finalPassword = pwInput.value;
       if (!finalPassword) return;
@@ -1409,7 +1472,7 @@
     card.appendChild(btnRow);
 
     shadow.appendChild(card);
-    document.body.appendChild(host);
+    (document.body || document.documentElement).appendChild(host);
     enforceSaveHostStyles(host);
     try {
       const styleGuardObserver = new MutationObserver(() => {
@@ -1456,18 +1519,6 @@
     }
   }, true);
 
-  window.addEventListener('mousedown', (e) => {
-    if (!e.isTrusted) return;
-    if (isFuinInternalNode(e.target)) return;
-    _lastTrustedActionAt = Date.now();
-    const btn = e.target && e.target.closest
-      ? e.target.closest('button, input[type="submit"], input[type="button"], [role="button"]')
-      : null;
-    if (btn && isLikelySubmitControl(btn)) {
-      handleCandidateSubmission(btn);
-    }
-  }, true);
-
   window.addEventListener('click', (e) => {
     if (!e.isTrusted) return;
     if (isFuinInternalNode(e.target)) return;
@@ -1510,6 +1561,11 @@
 
   // ── Background'dan gelen anlık kaydetme / kapatma bildirimi tetikleyicisi ──
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.type === 'fuin-check-pending-save') {
+      checkPendingSaveOnLoad();
+      sendResponse?.({ ok: true });
+      return;
+    }
     if (msg.type === 'fuin-trigger-save-prompt' && msg.candidate) {
       if (msg.candidate.domain && !isSameSiteDomain(location.hostname, msg.candidate.domain)) {
         sendResponse?.({ ok: false, reason: 'domain-mismatch' });

@@ -413,6 +413,157 @@ test('4.7 Chrome/Google CSV: Supports Excel sep=;, semicolon delimiter, Turkish 
   assert.strictEqual(res.entries[1].title, 'Google');
 });
 
+test('4.8 Proton Pass CSV: Falls back to email when username is empty, maps vault->category, handles notes & multi-URLs', () => {
+  const csv = [
+    'type,name,url,email,username,password,note,totp,createTime,modifyTime,vault',
+    'login,Proton Mail,"https://account.proton.me, https://mail.proton.me",ali@proton.me,,  ProtonPass!  ,Primary mail,otpauth://totp/Proton?secret=JBSWY3DPEHPK3PXP,1719737504,1719737504,Personal',
+    'login,GitHub,https://github.com,,alidev,GhSecret!23,, ,1719737504,1719737504,Work',
+    'login,Steam,https://store.steampowered.com,ali@mail.com,steam_ali,SteamPass!9,Game account,,1719737504,1719737504,Gaming',
+    'note,Recovery Codes,,,,,Backup: 1234-5678,,1719737504,1719737504,Personal',
+    'alias,Shop Alias,,shop@passmail.net,,,Alias note,,1719737504,1719737504,Personal'
+  ].join('\r\n');
+
+  assert.strictEqual(FuinImporters.detectFormat(csv), 'proton');
+  const res = FuinImporters.importFromText(csv);
+  assert.strictEqual(res.format, 'proton');
+  assert.strictEqual(res.count, 4);
+  assert.strictEqual(res.skippedCount, 1);
+
+  const e0 = res.entries[0];
+  assert.strictEqual(e0.title, 'Proton Mail');
+  assert.strictEqual(e0.username, 'ali@proton.me', 'Empty username must fall back to email column');
+  assert.strictEqual(e0.password, '  ProtonPass!  ', 'Password whitespace must remain verbatim');
+  assert.strictEqual(e0.url, 'https://account.proton.me');
+  assert.strictEqual(e0.category, 'Personal', 'Proton vault column must map to category (not type)');
+  assert.strictEqual(e0.totp, 'otpauth://totp/Proton?secret=JBSWY3DPEHPK3PXP');
+
+  const e1 = res.entries[1];
+  assert.strictEqual(e1.username, 'alidev');
+  assert.strictEqual(e1.category, 'Work');
+
+  const e2 = res.entries[2];
+  assert.strictEqual(e2.username, 'steam_ali');
+  assert.ok(e2.notes.includes('Email: ali@mail.com'), 'Secondary email must be preserved in notes when distinct');
+
+  const e3 = res.entries[3];
+  assert.strictEqual(e3.type, 'note');
+  assert.strictEqual(e3.secureNote, 'Backup: 1234-5678');
+  assert.strictEqual(e3.category, 'Personal');
+});
+
+test('4.9 Proton Pass JSON: Imports logins (itemEmail fallback), notes, credit cards, vaults, and skips trashed items', () => {
+  const protonJson = {
+    version: '1.40.2',
+    userId: 'u-123',
+    vaults: {
+      'share-1': {
+        name: 'Personal',
+        items: [
+          {
+            itemId: 'i-1',
+            state: 1,
+            pinned: true,
+            createTime: 1719737504,
+            modifyTime: 1719737600,
+            data: {
+              type: 'login',
+              metadata: { name: 'Proton', note: 'Main account' },
+              content: {
+                itemEmail: 'kadir@proton.me',
+                itemUsername: '',
+                password: 'PassWord!99',
+                totpUri: 'otpauth://totp/Proton?secret=JBSWY3DPEHPK3PXP',
+                urls: ['https://account.proton.me']
+              }
+            }
+          },
+          {
+            itemId: 'i-2',
+            state: 1,
+            createTime: 1719737504,
+            modifyTime: 1719737600,
+            data: {
+              type: 'login',
+              metadata: { name: 'Forum', note: '' },
+              content: {
+                itemEmail: 'kadir@example.com',
+                itemUsername: 'kadir_handle',
+                password: 'ForumPass!1',
+                urls: ['https://forum.example.com']
+              }
+            }
+          },
+          {
+            itemId: 'i-3',
+            state: 1,
+            data: {
+              type: 'creditCard',
+              metadata: { name: 'Bank Card', note: 'Main card' },
+              content: {
+                cardholderName: 'Kadir',
+                number: '4111111111111111',
+                expirationDate: '2028-05',
+                verificationNumber: '777',
+                pin: '1234',
+                cardType: 'Visa'
+              }
+            }
+          },
+          {
+            itemId: 'i-4',
+            state: 1,
+            data: {
+              type: 'note',
+              metadata: { name: 'Wi-Fi', note: 'GuestNet2026' },
+              content: {}
+            }
+          },
+          {
+            itemId: 'i-trashed',
+            state: 2,
+            data: {
+              type: 'login',
+              metadata: { name: 'Old Site', note: '' },
+              content: { itemEmail: 'old@example.com', password: 'OldPass123' }
+            }
+          }
+        ]
+      }
+    }
+  };
+
+  assert.strictEqual(FuinImporters.detectFormat(JSON.stringify(protonJson)), 'proton');
+  const res = FuinImporters.importFromText(JSON.stringify(protonJson));
+  assert.strictEqual(res.format, 'proton');
+  assert.strictEqual(res.count, 4);
+  assert.deepStrictEqual(res.categories, ['Personal']);
+
+  assert.strictEqual(res.entries[0].username, 'kadir@proton.me');
+  assert.strictEqual(res.entries[0].fav, true);
+  assert.strictEqual(res.entries[0].created, 1719737504000);
+  assert.strictEqual(res.entries[0].category, 'Personal');
+  assert.strictEqual(res.entries[0].totp, 'otpauth://totp/Proton?secret=JBSWY3DPEHPK3PXP');
+
+  assert.strictEqual(res.entries[1].username, 'kadir_handle');
+  assert.ok(res.entries[1].notes.includes('Email: kadir@example.com'));
+
+  assert.strictEqual(res.entries[2].type, 'card');
+  assert.strictEqual(res.entries[2].cardExpiry, '05/28');
+  assert.strictEqual(res.entries[2].cardLastFour, '1111');
+  assert.strictEqual(res.entries[2].cardBrand, 'Visa');
+
+  assert.strictEqual(res.entries[3].type, 'note');
+  assert.strictEqual(res.entries[3].secureNote, 'GuestNet2026');
+});
+
+test('4.10 Generic/Chrome CSV: Falls back to email column when username column is empty', () => {
+  const csv = 'name,url,email,username,password,note\r\n' +
+              'Example,https://example.com,user@example.com,,ExPass!1,test';
+  const res = FuinImporters.importCSV(csv);
+  assert.strictEqual(res.count, 1);
+  assert.strictEqual(res.entries[0].username, 'user@example.com');
+});
+
 console.log('═'.repeat(75));
 console.log(`SONUÇ: ${passes} BAŞARILI, ${failures} BAŞARISIZ`);
 console.log('═'.repeat(75));

@@ -15,11 +15,11 @@ const path = require('path');
 const TARGET_DIR = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(__dirname, '..', 'dist');
 const OUTPUT_FILE = path.join(TARGET_DIR, 'SHA256SUMS.txt');
 
-// Installer and archive extensions to include
+// Installer and archive extensions to include (matched lowercase)
 const ALLOWED_EXTS = new Set([
   '.dmg', '.zip', '.pkg',
   '.exe', '.msi',
-  '.AppImage', '.deb', '.rpm', '.tar.gz',
+  '.appimage', '.deb', '.rpm',
   '.apk', '.aab'
 ]);
 
@@ -46,8 +46,9 @@ async function main() {
 
   const files = fs.readdirSync(TARGET_DIR)
     .filter(file => {
-      const ext = path.extname(file).toLowerCase();
-      return ALLOWED_EXTS.has(ext) && !file.startsWith('.') && !file.includes('blockmap');
+      const lower = file.toLowerCase();
+      const ext = path.extname(lower);
+      return (ALLOWED_EXTS.has(ext) || lower.endsWith('.tar.gz')) && !file.startsWith('.') && !lower.includes('blockmap');
     })
     .sort();
 

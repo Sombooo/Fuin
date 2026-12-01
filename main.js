@@ -209,9 +209,7 @@ app.on('before-quit', () => {
   if (_ephemeralLanServer) {
     try { _ephemeralLanServer.stop('quitting'); } catch {}
   }
-  if (clipboardTimer) {
-    try { clipboard.writeText(''); } catch {}
-  }
+  clearManagedClipboard({ notifyIfInactive: false });
 });
 
 const trayManager = require('./main/trayManager');
@@ -277,10 +275,29 @@ function isWindowInactive() {
   return false;
 }
 
+function clearManagedClipboard({ notifyIfInactive = false } = {}) {
+  if (clipboardTimer) {
+    clearTimeout(clipboardTimer);
+    clipboardTimer = null;
+  }
+  try {
+    const current = clipboard.readText();
+    const currentHash = crypto.createHash('sha256').update(String(current)).digest('hex');
+    if (lastCopiedHash && safeCompare(currentHash, lastCopiedHash)) {
+      clipboard.writeText('');
+      if (notifyIfInactive && isWindowInactive()) {
+        trayManager.showNotification('clipboardCleared');
+      }
+    }
+  } catch {}
+  lastCopiedHash = null;
+}
+
 function triggerForceLock(reason) {
   powerMonitorManager.stopIdleWatcher();
   isUnlocked = false;
   clearAuthoritativeVaultSession();
+  clearManagedClipboard({ notifyIfInactive: false });
   if (_ephemeralLanServer) {
     try { _ephemeralLanServer.stop('vault-locked'); } catch {}
   }
@@ -304,21 +321,7 @@ ipcMain.handle('set-unlock-state', (_, unlocked) => {
   }
   isUnlocked = false;
   clearAuthoritativeVaultSession();
-  if (clipboardTimer) {
-    clearTimeout(clipboardTimer);
-    clipboardTimer = null;
-  }
-  try {
-    const current = clipboard.readText();
-    const currentHash = crypto.createHash('sha256').update(String(current)).digest('hex');
-    if (lastCopiedHash && currentHash === lastCopiedHash) {
-      clipboard.writeText('');
-      if (isWindowInactive()) {
-        trayManager.showNotification('clipboardCleared');
-      }
-    }
-  } catch {}
-  lastCopiedHash = null;
+  clearManagedClipboard({ notifyIfInactive: true });
 
   if (_ephemeralLanServer) {
     try { _ephemeralLanServer.stop('vault-locked'); } catch {}
@@ -470,26 +473,54 @@ function cleanupOrphanRecoveryTransactions(userDataDir) {
   try {
     const files = fs.readdirSync(userDataDir);
     const recoveryFile = path.join(userDataDir, 'fuin.recovery');
+    const masterFile = path.join(userDataDir, 'fuin.master.enc');
 
-    // Process orphan rollback files
+    // Process orphan rollback files for both fuin.recovery and fuin.master.enc
     const rollbackFiles = files.filter(f => f.startsWith('.fuin.recovery.') && f.endsWith('.rollback'));
     for (const rf of rollbackFiles) {
       const rollbackPath = path.join(userDataDir, rf);
       const txId = rf.slice('.fuin.recovery.'.length, -'.rollback'.length);
+      const rollbackMasterPath = path.join(userDataDir, `.fuin.master.enc.${txId}.rollback`);
       const commitMarkerPath = path.join(userDataDir, `.fuin.recovery.${txId}.commit`);
 
       if (fs.existsSync(commitMarkerPath)) {
         // Window 5 crash: Stage 2 succeeded and was committed!
-        // Complete forward: discard rollback file and commit marker
+        // Complete forward: discard rollback files and commit marker
         try { fs.unlinkSync(rollbackPath); } catch {}
+        try { if (fs.existsSync(rollbackMasterPath)) fs.unlinkSync(rollbackMasterPath); } catch {}
         try { fs.unlinkSync(commitMarkerPath); } catch {}
       } else {
         // Window 3 or 4 crash: Stage 2 failed or was not reached
-        // Roll back: restore original recovery file
+        // Roll back: restore original recovery and master.enc files coherently
         try {
           safeRenameSync(rollbackPath, recoveryFile);
         } catch {
           try { fs.unlinkSync(rollbackPath); } catch {}
+        }
+        if (fs.existsSync(rollbackMasterPath)) {
+          try {
+            safeRenameSync(rollbackMasterPath, masterFile);
+          } catch {
+            try { fs.unlinkSync(rollbackMasterPath); } catch {}
+          }
+        }
+      }
+    }
+
+    // Process any remaining orphan master.enc rollback files
+    const masterRollbackFiles = fs.readdirSync(userDataDir)
+      .filter(f => f.startsWith('.fuin.master.enc.') && f.endsWith('.rollback'));
+    for (const mrf of masterRollbackFiles) {
+      const rbMasterPath = path.join(userDataDir, mrf);
+      const txId = mrf.slice('.fuin.master.enc.'.length, -'.rollback'.length);
+      const commitMarkerPath = path.join(userDataDir, `.fuin.recovery.${txId}.commit`);
+      if (fs.existsSync(commitMarkerPath)) {
+        try { fs.unlinkSync(rbMasterPath); } catch {}
+      } else {
+        try {
+          safeRenameSync(rbMasterPath, masterFile);
+        } catch {
+          try { fs.unlinkSync(rbMasterPath); } catch {}
         }
       }
     }
@@ -500,9 +531,12 @@ function cleanupOrphanRecoveryTransactions(userDataDir) {
       try { fs.unlinkSync(path.join(userDataDir, cf)); } catch {}
     }
 
-    // Clean up stale temporary files older than 60 seconds
+    // Clean up stale temporary and staging files older than 60 seconds
     const now = Date.now();
-    const staleTmpFiles = files.filter(f => (f.startsWith('.fuin.recovery.') || f.startsWith('.fuin.master.enc.')) && f.endsWith('.tmp'));
+    const staleTmpFiles = files.filter(f =>
+      (f.startsWith('.fuin.recovery.') || f.startsWith('.fuin.master.enc.')) &&
+      (f.endsWith('.tmp') || f.endsWith('.stage'))
+    );
     for (const tf of staleTmpFiles) {
       const tmpPath = path.join(userDataDir, tf);
       try {
@@ -550,12 +584,21 @@ function saveRecoveryPairSync(arg1, arg2, arg3, arg4) {
   const tempRecovery = path.join(userDataDir, `.${path.basename(targetRecovery)}.${txId}.tmp`);
   const tempMasterEnc = path.join(userDataDir, `.${path.basename(targetMasterEnc)}.${txId}.tmp`);
   const rollbackRecovery = path.join(userDataDir, `.${path.basename(targetRecovery)}.${txId}.rollback`);
+  const rollbackRecoveryStage = `${rollbackRecovery}.stage`;
+  const rollbackMasterEnc = path.join(userDataDir, `.${path.basename(targetMasterEnc)}.${txId}.rollback`);
+  const rollbackMasterStage = `${rollbackMasterEnc}.stage`;
   const commitMarker = path.join(userDataDir, `.${path.basename(targetRecovery)}.${txId}.commit`);
 
   const originalRecoveryExists = fs.existsSync(targetRecovery);
   let originalRecoveryData = null;
   if (originalRecoveryExists) {
     try { originalRecoveryData = fs.readFileSync(targetRecovery); } catch {}
+  }
+
+  const originalMasterExists = fs.existsSync(targetMasterEnc);
+  let originalMasterData = null;
+  if (originalMasterExists) {
+    try { originalMasterData = fs.readFileSync(targetMasterEnc); } catch {}
   }
 
   let recoveryPublished = false;
@@ -573,12 +616,20 @@ function saveRecoveryPairSync(arg1, arg2, arg3, arg4) {
       throw new Error('SIMULATED_FAIL_AFTER_MASTER_TEMP_WRITE');
     }
 
-    // 2. Stage rollback copy if targetRecovery already exists
+    // 2. Stage atomic rollback copies if existing files are present
     if (originalRecoveryExists) {
-      fs.copyFileSync(targetRecovery, rollbackRecovery);
+      fs.copyFileSync(targetRecovery, rollbackRecoveryStage);
       if (process.platform !== 'win32') {
-        try { fs.chmodSync(rollbackRecovery, 0o600); } catch {}
+        try { fs.chmodSync(rollbackRecoveryStage, 0o600); } catch {}
       }
+      safeRenameSync(rollbackRecoveryStage, rollbackRecovery);
+    }
+    if (originalMasterExists) {
+      fs.copyFileSync(targetMasterEnc, rollbackMasterStage);
+      if (process.platform !== 'win32') {
+        try { fs.chmodSync(rollbackMasterStage, 0o600); } catch {}
+      }
+      safeRenameSync(rollbackMasterStage, rollbackMasterEnc);
     }
 
     // 3. Atomically publish recovery file
@@ -605,6 +656,9 @@ function saveRecoveryPairSync(arg1, arg2, arg3, arg4) {
     if (fs.existsSync(rollbackRecovery)) {
       try { fs.unlinkSync(rollbackRecovery); } catch {}
     }
+    if (fs.existsSync(rollbackMasterEnc)) {
+      try { fs.unlinkSync(rollbackMasterEnc); } catch {}
+    }
 
     // 5.5 Cleanup commit marker
     if (fs.existsSync(commitMarker)) {
@@ -625,11 +679,13 @@ function saveRecoveryPairSync(arg1, arg2, arg3, arg4) {
 
     return true;
   } catch (err) {
-    // Clean up temporary files
+    // Clean up temporary and staging files
     try { if (fs.existsSync(tempRecovery)) fs.unlinkSync(tempRecovery); } catch {}
     try { if (fs.existsSync(tempMasterEnc)) fs.unlinkSync(tempMasterEnc); } catch {}
+    try { if (fs.existsSync(rollbackRecoveryStage)) fs.unlinkSync(rollbackRecoveryStage); } catch {}
+    try { if (fs.existsSync(rollbackMasterStage)) fs.unlinkSync(rollbackMasterStage); } catch {}
 
-    // Rollback logic: if recovery was published but master.enc failed
+    // Rollback logic: if recovery was published but master.enc failed (or commit failed after both)
     if (recoveryPublished && !masterEncPublished) {
       try {
         if (originalRecoveryExists && fs.existsSync(rollbackRecovery)) {
@@ -642,11 +698,31 @@ function saveRecoveryPairSync(arg1, arg2, arg3, arg4) {
       } catch (rollbackErr) {
         console.error('[saveRecoveryPairSync] CRITICAL: Rollback failed:', rollbackErr);
       }
+    } else if (recoveryPublished && masterEncPublished && (!hooks || !hooks.failAfterCommitMarker)) {
+      try {
+        if (originalRecoveryExists && fs.existsSync(rollbackRecovery)) {
+          safeRenameSync(rollbackRecovery, targetRecovery);
+        } else if (originalRecoveryExists && originalRecoveryData !== null) {
+          writeAndFsyncSync(targetRecovery, originalRecoveryData, 0o600);
+        } else {
+          try { if (fs.existsSync(targetRecovery)) fs.unlinkSync(targetRecovery); } catch {}
+        }
+        if (originalMasterExists && fs.existsSync(rollbackMasterEnc)) {
+          safeRenameSync(rollbackMasterEnc, targetMasterEnc);
+        } else if (originalMasterExists && originalMasterData !== null) {
+          writeAndFsyncSync(targetMasterEnc, originalMasterData, 0o600);
+        } else {
+          try { if (fs.existsSync(targetMasterEnc)) fs.unlinkSync(targetMasterEnc); } catch {}
+        }
+      } catch (rollbackErr) {
+        console.error('[saveRecoveryPairSync] CRITICAL: Full pair rollback failed:', rollbackErr);
+      }
     }
 
-    // Always clean up rollback file if it still exists (unless simulating Window 5 crash)
+    // Always clean up rollback files if they still exist (unless simulating Window 5 crash)
     if (!hooks || !hooks.failAfterCommitMarker) {
       try { if (fs.existsSync(rollbackRecovery)) fs.unlinkSync(rollbackRecovery); } catch {}
+      try { if (fs.existsSync(rollbackMasterEnc)) fs.unlinkSync(rollbackMasterEnc); } catch {}
       try { if (fs.existsSync(commitMarker)) fs.unlinkSync(commitMarker); } catch {}
     }
 
@@ -687,7 +763,12 @@ ipcMain.handle('save-touchid-key', (_, key) => {
   if (!isUnlocked) {
     throw new Error('Vault is locked');
   }
+  if (process.platform !== 'darwin' || !safeStorage.isEncryptionAvailable()) {
+    return false;
+  }
   try {
+    if (!systemPreferences.canPromptTouchID()) return false;
+    if (typeof key !== 'string' || key.length === 0) return false;
     const buf = safeStorage.encryptString(key);
     const p = path.join(app.getPath('userData'), 'fuin.touchid.enc');
     writeAtomicSync(p, buf, { mode: 0o600 });
@@ -1087,7 +1168,7 @@ ipcMain.handle('safe-compare', (_,    { a, b })              => safeCompare(a, b
 
 ipcMain.handle('zxcvbn', (_, password) => {
   if (!zxcvbn) return null;
-  const r = zxcvbn(password);
+  const r = zxcvbn(String(password || '').slice(0, 100));
   return {
     score: r.score,
     crackTime: r.crack_times_display.offline_slow_hashing_1e4_per_second,
@@ -1323,6 +1404,9 @@ ipcMain.handle('lan-get-paired-devices', () => {
 });
 
 ipcMain.handle('lan-revoke-paired-device', (_, deviceId) => {
+  if (!isUnlocked) {
+    throw new Error('Vault is locked');
+  }
   const pm = getPairingManager();
   return pm.removePairedDevice(deviceId);
 });
@@ -2083,34 +2167,64 @@ ipcMain.handle('download-update', async (event, { url, filename, expectedSha256,
   const destinationPath = path.join(updatesDir, safeFilename);
 
   const controller = new AbortController();
-  const res = await fetch(parsedUrl.href, {
-    signal: controller.signal,
-    headers: { 'User-Agent': 'Fuin-Desktop-Updater' }
-  });
+  const DOWNLOAD_INACTIVITY_MS = 60_000;
+  let inactivityTimer = setTimeout(() => {
+    try { controller.abort(new Error('Update download timed out')); } catch {}
+  }, DOWNLOAD_INACTIVITY_MS);
+  const resetInactivityTimer = () => {
+    if (inactivityTimer) clearTimeout(inactivityTimer);
+    inactivityTimer = setTimeout(() => {
+      try { controller.abort(new Error('Update download timed out')); } catch {}
+    }, DOWNLOAD_INACTIVITY_MS);
+  };
 
-  if (!res.ok) throw new Error(`Download HTTP error ${res.status}`);
+  let res;
+  try {
+    res = await fetch(parsedUrl.href, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Fuin-Desktop-Updater' }
+    });
+  } catch (err) {
+    if (inactivityTimer) clearTimeout(inactivityTimer);
+    throw err;
+  }
+
+  if (!res.ok) {
+    if (inactivityTimer) clearTimeout(inactivityTimer);
+    throw new Error(`Download HTTP error ${res.status}`);
+  }
 
   if (!isTrustedUpdateRedirectUrl(res.url)) {
+    if (inactivityTimer) clearTimeout(inactivityTimer);
     throw new Error('Untrusted redirect host during update download');
   }
 
   const totalBytes = parseInt(res.headers.get('content-length') || '0', 10);
   const MAX_UPDATE_SIZE = 300 * 1024 * 1024;
   if (totalBytes > MAX_UPDATE_SIZE) {
+    if (inactivityTimer) clearTimeout(inactivityTimer);
     throw new Error('Update package exceeds maximum allowed size');
   }
 
   let receivedBytes = 0;
   const partPath = `${destinationPath}.${process.pid}.${Date.now()}.part`;
   const fileStream = fs.createWriteStream(partPath, { mode: 0o600 });
+  let streamErr = null;
+  fileStream.on('error', (err) => {
+    streamErr = err;
+    try { controller.abort(err); } catch {}
+  });
   const hash = crypto.createHash('sha256');
   let actualSha256 = null;
 
   try {
     const reader = res.body.getReader();
     while (true) {
+      if (streamErr) throw streamErr;
       const { done, value } = await reader.read();
       if (done) break;
+      resetInactivityTimer();
+      if (streamErr) throw streamErr;
       const chunkBuf = Buffer.from(value);
       receivedBytes += chunkBuf.length;
       if (receivedBytes > MAX_UPDATE_SIZE) {
@@ -2129,9 +2243,10 @@ ipcMain.handle('download-update', async (event, { url, filename, expectedSha256,
       } catch {}
     }
 
+    if (streamErr) throw streamErr;
     await new Promise((resolve, reject) => {
       fileStream.end((err) => {
-        if (err) reject(err);
+        if (err || streamErr) reject(err || streamErr);
         else resolve();
       });
     });
@@ -2180,6 +2295,11 @@ ipcMain.handle('download-update', async (event, { url, filename, expectedSha256,
     try { fileStream.destroy(); } catch {}
     try { if (fs.existsSync(partPath)) fs.unlinkSync(partPath); } catch {}
     throw err;
+  } finally {
+    if (inactivityTimer) {
+      clearTimeout(inactivityTimer);
+      inactivityTimer = null;
+    }
   }
 
   return {

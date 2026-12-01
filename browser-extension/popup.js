@@ -587,9 +587,11 @@ async function checkStatus() {
     fillBtn.disabled = true;
     if (openAppBtn) {
       openAppBtn.style.display = 'block';
-      openAppBtn.onclick = (e) => {
+      openAppBtn.onclick = async (e) => {
         if (!e.isTrusted) return;
-        chrome.runtime.sendMessage({ type: 'fuin-open-app' });
+        try {
+          await chrome.runtime.sendMessage({ type: 'fuin-open-app' });
+        } catch {}
         window.close();
       };
     }
@@ -896,20 +898,22 @@ function renderMatches(matches, container, tab) {
     btnCopyUser.appendChild(createPopupSvg('user', 13));
     btnCopyUser.onclick = async (e) => {
       if (!e.isTrusted || !m.username) return;
-      const res = await chrome.runtime.sendMessage({
-        type: 'fuin-copy-secure',
-        entryId: m.id,
-        domain: currentDomain,
-        field: 'username'
-      });
-      if (res && res.ok) {
-        btnCopyUser.replaceChildren(createPopupSvg('check', 13));
-        showToast(pt('toastUserCopiedSec'));
-        setTimeout(() => btnCopyUser.replaceChildren(createPopupSvg('user', 13)), 1200);
-      } else {
-        await navigator.clipboard.writeText(m.username);
-        showToast(pt('toastUserCopied'));
-      }
+      try {
+        const res = await chrome.runtime.sendMessage({
+          type: 'fuin-copy-secure',
+          entryId: m.id,
+          domain: currentDomain,
+          field: 'username'
+        });
+        if (res && res.ok) {
+          btnCopyUser.replaceChildren(createPopupSvg('check', 13));
+          showToast(pt('toastUserCopiedSec'));
+          setTimeout(() => btnCopyUser.replaceChildren(createPopupSvg('user', 13)), 1200);
+        } else {
+          await navigator.clipboard.writeText(m.username);
+          showToast(pt('toastUserCopied'));
+        }
+      } catch {}
     };
 
     // Şifre kopyala (Fuin masaüstü 30 sn güvenli pano temizlemeli)

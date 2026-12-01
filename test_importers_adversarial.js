@@ -537,6 +537,24 @@ test('4.4 Detector extractCSVHeaders with escaped quotes containing comma', () =
   assert.strictEqual(headers.length, 3, `Expected 3 headers, but got ${headers.length}: ${JSON.stringify(headers)}`);
 });
 
+test('4.5 Proton Pass JSON adversarial: Prototype pollution keys, encrypted flag, malformed items, and cardBrand XSS', () => {
+  const polluted = '{"version":"1.0","userId":"u1","vaults":{"__proto__":{"items":[{"data":{"type":"login","metadata":{"name":"Evil"},"content":{"password":"123"}}}]},"constructor":{"items":[]},"v1":{"name":"Safe","items":[null,{"data":null},{"data":{"type":"login","metadata":{"name":"Good"},"content":{"itemEmail":"a@b.com","password":"pw1"}}},{"data":{"type":"creditCard","metadata":{"name":"Card"},"content":{"cardholderName":"Bob","number":"4111111111111111","cardType":"<script>alert(1)</script>"}}}]}}}';
+  const res = FuinImporters.importFromText(polluted);
+  assert.strictEqual(res.format, 'proton');
+  assert.strictEqual(res.count, 2);
+  assert.strictEqual(({}).polluted, undefined);
+  assert.strictEqual(res.entries[0].username, 'a@b.com');
+  assert.strictEqual(res.entries[1].cardBrand, undefined);
+
+  let rejectedEncrypted = false;
+  try {
+    FuinImporters.importFromText(JSON.stringify({ encrypted: true, vaults: {} }));
+  } catch (err) {
+    rejectedEncrypted = /şifreli/i.test(err.message);
+  }
+  assert.strictEqual(rejectedEncrypted, true, 'Encrypted Proton Pass JSON must be rejected cleanly');
+});
+
 console.log('\n' + '═'.repeat(75));
 console.log(`TEST SONUÇLARI: ${passes} BAŞARILI, ${failures} BAŞARISIZ`);
 console.log('═'.repeat(75));

@@ -95,7 +95,7 @@ function getKnownExtensionIds(app) {
 
   return {
     chromeOrigins: uniqueOrigins,
-    firefoxIds: ['fuin-app@sombo.dev', 'fuin@sombo.dev'],
+    firefoxIds: ['fuin-app@sombo.dev'],
   };
 }
 
@@ -458,7 +458,9 @@ function startExtensionBridge({ app, getMainWindow, getIsUnlocked, onActivity })
         const line = buf.slice(0, nl);
         buf = buf.slice(nl + 1);
         if (!line.trim()) continue;
-        await handleExtMessage(socket, line, socketState);
+        try {
+          await handleExtMessage(socket, line, socketState);
+        } catch {}
       }
     });
     socket.on('error', () => {});
@@ -501,6 +503,7 @@ function startExtensionBridge({ app, getMainWindow, getIsUnlocked, onActivity })
   async function handleExtMessage(socket, line, socketState) {
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
     const reply = (obj) => { try { socket.write(JSON.stringify(obj) + '\n'); } catch {} };
 
     if (!msg.token || typeof msg.token !== 'string' || !safeCompare(msg.token, token)) {

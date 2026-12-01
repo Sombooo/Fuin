@@ -44,15 +44,45 @@ yükledikten sonra orada görünür.
 // bu yüzden "#!/usr/bin/env node" bazen "node bulunamadı" hatası verir.
 // Bunun yerine şu an çalışan node'un TAM yolunu (process.execPath) doğrudan
 // sarmalayıcıya gömüyoruz.
+function validateExecPath(rawPath, label) {
+  if (typeof rawPath !== 'string' || !rawPath.trim()) {
+    throw new Error(`Invalid ${label}: empty path`);
+  }
+  if (/[\r\n\0]/.test(rawPath)) {
+    throw new Error(`Invalid ${label}: contains control characters`);
+  }
+  return rawPath;
+}
+
+function escapePosixShellArg(arg) {
+  return `'${String(arg).replace(/'/g, "'\\''")}'`;
+}
+
+function unlinkIfSymlinkSync(filePath) {
+  try {
+    if (fs.lstatSync(filePath).isSymbolicLink()) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {}
+}
+
 function ensureWrapper() {
-  const nodePath = process.execPath; // örn. /usr/local/bin/node ya da nvm yolu
+  const nodePath = validateExecPath(process.execPath, 'nodePath');
+  const hostJs = validateExecPath(HOST_JS, 'HOST_JS');
   if (process.platform === 'win32') {
+    if (/"/.test(nodePath) || /"/.test(hostJs)) {
+      throw new Error('Invalid Windows wrapper path: contains double quote');
+    }
     const batPath = path.join(__dirname, 'host.bat');
-    fs.writeFileSync(batPath, `@echo off\r\n"${nodePath}" "${HOST_JS}" %*\r\n`);
+    unlinkIfSymlinkSync(batPath);
+    const batNode = nodePath.replace(/%/g, '%%');
+    const batHost = hostJs.replace(/%/g, '%%');
+    fs.writeFileSync(batPath, `@echo off\r\n"${batNode}" "${batHost}" %*\r\n`, { mode: 0o700, encoding: 'utf8' });
     return batPath;
   }
   const shPath = path.join(__dirname, 'host.sh');
-  fs.writeFileSync(shPath, `#!/bin/sh\nexec "${nodePath}" "${HOST_JS}" "$@"\n`);
+  unlinkIfSymlinkSync(shPath);
+  fs.writeFileSync(shPath, `#!/bin/sh\nexec ${escapePosixShellArg(nodePath)} ${escapePosixShellArg(hostJs)} "$@"\n`, { mode: 0o700, encoding: 'utf8' });
   fs.chmodSync(shPath, 0o700);
   console.log('  (node yolu sabitlendi:', nodePath, ')');
   return shPath;
@@ -66,8 +96,9 @@ function writeManifest(targetPath, allowedKey, allowedValue) {
     type: 'stdio',
     [allowedKey]: [allowedValue],
   };
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.writeFileSync(targetPath, JSON.stringify(manifest, null, 2));
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true, mode: 0o700 });
+  unlinkIfSymlinkSync(targetPath);
+  fs.writeFileSync(targetPath, JSON.stringify(manifest, null, 2), { mode: 0o600, encoding: 'utf8' });
   console.log('✓ Yazıldı:', targetPath);
 }
 

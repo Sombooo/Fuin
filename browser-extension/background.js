@@ -99,7 +99,6 @@ function askFuin(payload) {
     ? { ...payload, protocolVersion: PROTOCOL_VERSION }
     : payload;
   return new Promise((resolve) => {
-    const api = typeof browser !== 'undefined' && browser.runtime?.sendNativeMessage ? browser : chrome;
     let resolved = false;
     const safeResolve = (val) => {
       if (!resolved) {
@@ -107,8 +106,15 @@ function askFuin(payload) {
         resolve(val);
       }
     };
+    const hasBrowserNative = typeof browser !== 'undefined' && typeof browser.runtime?.sendNativeMessage === 'function';
     try {
-      const p = api.runtime.sendNativeMessage(HOST_NAME, wirePayload, (response) => {
+      if (hasBrowserNative) {
+        browser.runtime.sendNativeMessage(HOST_NAME, wirePayload)
+          .then((res) => safeResolve(res || { error: 'empty-response' }))
+          .catch((err) => safeResolve({ error: 'native-host-unreachable', detail: err?.message || String(err) }));
+        return;
+      }
+      const p = chrome.runtime.sendNativeMessage(HOST_NAME, wirePayload, (response) => {
         if (chrome.runtime?.lastError) {
           console.error('[Fuin] Native messaging hatası:', chrome.runtime.lastError.message);
           safeResolve({ error: 'native-host-unreachable', detail: chrome.runtime.lastError.message });
@@ -117,8 +123,8 @@ function askFuin(payload) {
         safeResolve(response || { error: 'empty-response' });
       });
       if (p && typeof p.then === 'function') {
-        p.then(res => safeResolve(res || { error: 'empty-response' }))
-         .catch(err => safeResolve({ error: 'native-host-unreachable', detail: err?.message || String(err) }));
+        p.then((res) => safeResolve(res || { error: 'empty-response' }))
+          .catch((err) => safeResolve({ error: 'native-host-unreachable', detail: err?.message || String(err) }));
       }
     } catch (err) {
       safeResolve({ error: 'native-host-unreachable', detail: err?.message || String(err) });
@@ -128,12 +134,13 @@ function askFuin(payload) {
 
 function sendTabMessage(tabId, message) {
   if (!tabId) return Promise.resolve(null);
-  if (typeof browser !== 'undefined' && browser.tabs && browser.tabs.sendMessage) {
-    return browser.tabs.sendMessage(tabId, message).catch(() => null);
+  const hasBrowserTabs = typeof browser !== 'undefined' && browser.tabs && typeof browser.tabs.sendMessage === 'function';
+  if (hasBrowserTabs) {
+    return browser.tabs.sendMessage(tabId, message, { frameId: 0 }).catch(() => null);
   }
   return new Promise((resolve) => {
     try {
-      chrome.tabs.sendMessage(tabId, message, (resp) => {
+      chrome.tabs.sendMessage(tabId, message, { frameId: 0 }, (resp) => {
         if (chrome.runtime?.lastError) {}
         resolve(resp);
       });
@@ -221,13 +228,17 @@ const MULTI_TENANT_SUFFIXES = new Set([
   'herokuapp.com', 'firebaseapp.com', 'fly.dev', 'render.com', 'onrender.com',
   'workers.dev', 'web.app', 'azurewebsites.net', 'cloudfront.net', 'railway.app',
   'up.railway.app', 'deno.dev', 'appspot.com', 'surge.sh', 'amplifyapp.com',
-  'elasticbeanstalk.com', 's3.amazonaws.com', 'fastly.net', 'b-cdn.net',
-  'ngrok-free.app', 'ngrok.io', 'glitch.me', 'myshopify.com',
-  '000webhostapp.com', 'pipedream.net', 'pantheonsite.io',
+  'elasticbeanstalk.com', 's3.amazonaws.com', 'amazonaws.com', 'on.aws',
+  'fastly.net', 'b-cdn.net', 'ngrok-free.app', 'ngrok-free.dev', 'ngrok.io',
+  'glitch.me', 'myshopify.com', '000webhostapp.com', 'pipedream.net', 'pantheonsite.io',
   'wixsite.com', 'ghost.io', 'substack.com', 'azureedge.net', 'trafficmanager.net',
-  'blob.core.windows.net', 'wordpress.com', 'blogspot.com', 'tumblr.com',
+  'blob.core.windows.net', 'core.windows.net', 'azurestaticapps.net',
+  'googleapis.com', 'cloudfunctions.net', 'r2.dev',
+  'wordpress.com', 'blogspot.com', 'tumblr.com',
   'itch.io', 'notion.site', 'webflow.io', 'replit.app', 'run.app',
-  'hf.space', 'trycloudflare.com', 'pythonanywhere.com'
+  'hf.space', 'trycloudflare.com', 'pythonanywhere.com',
+  'eu.org', 'uk.com', 'us.com', 'duckdns.org', 'ddns.net',
+  'csb.app', 'codesandbox.io', 'neocities.org', 'framer.app'
 ]);
 
 const COMPOUND_CCTLD_SLDS = new Set([
@@ -368,9 +379,7 @@ function sweepExpiredMemory() {
   const now = Date.now();
   for (const [tabId, item] of pendingSaveByTab.entries()) {
     if (now - item.timestamp > PENDING_SAVE_TTL_MS) {
-      item.password = '';
-      item.username = '';
-      pendingSaveByTab.delete(tabId);
+      clearPendingForTab(tabId, false);
     }
   }
   while (pendingSaveByTab.size > MAX_TRACKED_TABS) {
@@ -403,8 +412,8 @@ if (typeof chrome !== 'undefined' && chrome.tabs) {
     chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
       sweepExpiredMemory();
       if (pendingReveal && pendingReveal.tabId === tabId) {
-        const urlChanged = changeInfo.url && changeInfo.url !== pendingReveal.url;
-        const loadingNew = changeInfo.status === 'loading' && (!tab?.url || tab.url !== pendingReveal.url);
+        const urlChanged = Boolean(changeInfo.url && pendingReveal.url && changeInfo.url !== pendingReveal.url);
+        const loadingNew = Boolean(changeInfo.status === 'loading' && tab?.url && pendingReveal.url && tab.url !== pendingReveal.url);
         if (urlChanged || loadingNew) {
           pendingReveal.cancelled = true;
           try { pendingReveal.sendResponse({ error: 'navigation-cancelled' }); } catch {}
@@ -470,14 +479,21 @@ if (typeof chrome !== 'undefined' && chrome.tabs) {
             return;
           }
 
-          let tabMatchesOrigin = !candidateUrl;
-          if (candidateUrl) {
-            try {
-              const u = new URL(candidateUrl);
-              tabMatchesOrigin = u.protocol === 'https:' && isSameSiteSafe(u.hostname, pending.domain);
-            } catch {
-              tabMatchesOrigin = false;
-            }
+          // Güvenlik: candidateUrl undefined ise (örn. Firefox'ta tabs izni yokken) düz metin şifre push edilmez.
+          // Bunun yerine sıfır-gizli (zero-secret) bir kontrol sinyali gönderilir; content.js fuin-get-pending-save ile
+          // sender.url doğrulaması yaptıktan sonra güvenli şekilde çeker.
+          if (!candidateUrl) {
+            setPendingBadge(tabId);
+            sendTabMessage(tabId, { type: 'fuin-check-pending-save' });
+            return;
+          }
+
+          let tabMatchesOrigin = false;
+          try {
+            const u = new URL(candidateUrl);
+            tabMatchesOrigin = u.protocol === 'https:' && isSameSiteSafe(u.hostname, pending.domain);
+          } catch {
+            tabMatchesOrigin = false;
           }
 
           if (tabMatchesOrigin) {
@@ -840,7 +856,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // Reveal işlemi kullanıcı onayı (user gesture) doğrulaması gerektirir, 
     // bunu content.js e.isTrusted ile sağlar
     const tabId = sender.tab?.id;
-    const reqUrl = sender.tab?.url;
+    const reqUrl = rawTabUrl || sender.tab?.url || sender.url;
     const currentReveal = {
       tabId,
       url: reqUrl,

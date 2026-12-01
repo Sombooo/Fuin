@@ -116,7 +116,7 @@ function loadIsolatedMain(tmpRoot) {
         Tray: class { setToolTip() {} popUpContextMenu() {} setContextMenu() {} on() {} },
         Menu: { buildFromTemplate: () => ({}) },
         nativeImage: { createFromPath: () => ({ resize: () => ({}) }) },
-        systemPreferences: { canPromptTouchID: () => false },
+        systemPreferences: { canPromptTouchID: () => process.platform === 'darwin' },
         safeStorage: {
           isEncryptionAvailable: () => true,
           encryptString: (s) => Buffer.from(String(s), 'utf8'),
@@ -263,7 +263,7 @@ function sendHttpPost(port, urlPath, bodyObjOrStr, extraHeaders = {}) {
       assert.strictEqual(lockoutAfter.count, 0, 'Authoritative on-disk DATA_FILE decrypt must reset lockout counter');
 
       // Mutating IPCs now succeed
-      assert.strictEqual(await mainHandlers['save-touchid-key'](null, realPw), true);
+      assert.strictEqual(await mainHandlers['save-touchid-key'](null, realPw), process.platform === 'darwin');
       assert.strictEqual(
         await mainHandlers['save-recovery-pair'](null, { recovery: 'valid-rec', masterEnc: 'valid-master' }),
         true

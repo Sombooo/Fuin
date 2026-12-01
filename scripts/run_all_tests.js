@@ -45,7 +45,8 @@ const TEST_FILES = [
   'test_updater_sha256.js',
   'test_change_master_password.js',
   'test_local_isolation_hardening.js',
-  'test_security_audit_desktop_core.js'
+  'test_security_audit_desktop_core.js',
+  'test_prelaunch_audit_remediations.js'
 ];
 
 let totalPassedSuites = 0;

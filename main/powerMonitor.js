@@ -63,21 +63,17 @@ function startIdleWatcher() {
       (typeof win.isFocused !== 'function' || win.isFocused())
     );
 
-    if (isWindowActive) {
-      lastActivityTime = Date.now();
-    }
-
     const now = Date.now();
     const systemIdleSec = (powerMonitor && typeof powerMonitor.getSystemIdleTime === 'function')
       ? powerMonitor.getSystemIdleTime()
       : 0;
 
-    // Arka planda kalma süresi (uygulama odakta değilken geçen saniye):
-    const bgInactiveSec = isWindowActive ? 0 : Math.floor((now - lastActivityTime) / 1000);
+    // Uygulama içi son etkileşimden bu yana geçen süre (Wayland vb. sistemlerde getSystemIdleTime() 0 dönse bile çalışır):
+    const appIdleSec = Math.floor((now - lastActivityTime) / 1000);
 
     // Kilitlenme için en etkili süre: Ya kullanıcı bilgisayarı terk etmiştir (systemIdleSec),
-    // ya da Fuin arka planda kullanılmadan bırakılmıştır (bgInactiveSec):
-    const effectiveIdleSec = Math.max(systemIdleSec, bgInactiveSec);
+    // ya da Fuin içinde etkileşim olmadan bırakılmıştır (appIdleSec):
+    const effectiveIdleSec = Math.max(systemIdleSec, appIdleSec);
     const remaining = idleLockSeconds - effectiveIdleSec;
 
     const warningThreshold = idleLockSeconds <= 60 ? 10 : IDLE_WARNING_SECONDS;

@@ -294,7 +294,7 @@ async function unlock() {
              hadCorruptArtifact = true;
            }
            const key = isLogin
-             ? `${e.site}||${e.username}||${e.password}`
+             ? `${e.site}||${e.username}||${e.password}||${e.isDeleted ? '1' : '0'}`
              : (e.id || `${e.type}||${e.site}||${e.cardLastFour || ''}`);
            if (seenContent.has(key)) return false;
            seenContent.add(key);
@@ -380,10 +380,17 @@ function lock() {
       if (['verifyRecoveryMsg','repromptMsg','changePwMsg'].includes(id) && el.style) el.style.display = 'none';
     }
   });
-  ['pwHistoryList','backupHistoryList'].forEach(id => {
+  ['pwHistoryList','backupHistoryList','hibpResults','healthDetails','healthGrid'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = '';
   });
+  ['qrCanvas','pairQrCanvas'].forEach(id => {
+    const c = document.getElementById(id);
+    if (c && typeof c.getContext === 'function') {
+      try { c.getContext('2d')?.clearRect(0, 0, c.width || 300, c.height || 300); } catch {}
+    }
+  });
+  try { api?.clearSyncKey?.(); } catch {}
   ['f-site','f-user','f-pw','f-note','f-url','f-totp','f-cardholder','f-card-number','f-card-expiry','f-card-cvv','f-card-pin','f-secure-note','recoveryInp','newPwInp','genPwResult','syncPasswordInput','curPwInp','newMasterPwInp','newMasterPwConfirmInp','repromptPwInp','verifyRecoveryInp'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
@@ -436,7 +443,7 @@ function lock() {
 
 function initTouchId() {
   const setCard = document.getElementById('touchIdSettingCard');
-  if (setCard) setCard.style.display = 'flex'; // Her zaman görünür olsun
+  if (setCard) setCard.style.display = api?.platform === 'darwin' ? 'flex' : 'none';
   
   const tb = document.getElementById('touchIdBtn');
   if (tb) tb.style.display = 'none'; // Güvenlik: Asenkron sorgulardan önce her zaman gizle
@@ -543,9 +550,12 @@ const MULTI_TENANT_SUFFIXES = new Set([
   'amplifyapp.com',
   'elasticbeanstalk.com',
   's3.amazonaws.com',
+  'amazonaws.com',
+  'on.aws',
   'fastly.net',
   'b-cdn.net',
   'ngrok-free.app',
+  'ngrok-free.dev',
   'ngrok.io',
   'glitch.me',
   'myshopify.com',
@@ -558,6 +568,11 @@ const MULTI_TENANT_SUFFIXES = new Set([
   'azureedge.net',
   'trafficmanager.net',
   'blob.core.windows.net',
+  'core.windows.net',
+  'azurestaticapps.net',
+  'googleapis.com',
+  'cloudfunctions.net',
+  'r2.dev',
   'wordpress.com',
   'blogspot.com',
   'tumblr.com',
@@ -568,7 +583,16 @@ const MULTI_TENANT_SUFFIXES = new Set([
   'run.app',
   'hf.space',
   'trycloudflare.com',
-  'pythonanywhere.com'
+  'pythonanywhere.com',
+  'eu.org',
+  'uk.com',
+  'us.com',
+  'duckdns.org',
+  'ddns.net',
+  'csb.app',
+  'codesandbox.io',
+  'neocities.org',
+  'framer.app'
 ]);
 
 const COMPOUND_CCTLD_SLDS = new Set([
@@ -1155,8 +1179,12 @@ function renderCategoryNav() {
   const divider = document.getElementById('catDividerTop');
   if (!section || !wrap) return;
 
-  const counts  = {};
-  entries.forEach(e => { const c = canonicalCategory(e.category || (e.type === 'card' ? 'Finans' : 'Diğer')); counts[c] = (counts[c]||0)+1; });
+  const counts  = Object.create(null);
+  entries.forEach(e => {
+    if (e.isDeleted) return;
+    const c = canonicalCategory(e.category || (e.type === 'card' ? 'Finans' : 'Diğer'));
+    counts[c] = (counts[c] || 0) + 1;
+  });
   
   const allCats = new Set([...Object.keys(counts)]);
   const cats = Array.from(allCats).sort((a,b)=>catLabel(a).localeCompare(catLabel(b)));
@@ -1317,7 +1345,7 @@ async function renderList() {
     if (e.password && typeof e.password === 'object') {
       const cached = _pwScoreCache.get(e.password);
       if (typeof cached === 'number') return cached;
-      const computed = getScore(await memDecrypt(e.password));
+      const computed = await getScore(await memDecrypt(e.password));
       _pwScoreCache.set(e.password, computed);
       return computed;
     }
@@ -2008,7 +2036,7 @@ async function handleForgot() {
 
   if(!recoveryVerified) {
     try {
-      const keyClean=inp.replace(/-/g,'');
+      const keyClean=inp.toUpperCase().replace(/[^A-Z0-9]/g,'');
       await api.decrypt(recoveryEnc, keyClean);
       recoveryVerified=true;
       document.getElementById('newPwGroup').style.display='block';
@@ -2022,7 +2050,7 @@ async function handleForgot() {
 
   const newPw=document.getElementById('newPwInp').value;
   if(!newPw||newPw.length<8){toast(t('toastMinChars'));return;}
-  const keyClean=inp.replace(/-/g,'');
+  const keyClean=inp.toUpperCase().replace(/[^A-Z0-9]/g,'');
   try {
     // master.enc dosyadan okunur — localStorage kullanılmaz
     const masterStored = await api.loadMasterEnc();
@@ -3827,7 +3855,8 @@ async function importJSON() {
   try {
     const importers = window.FuinImporters || (typeof FuinImporters !== 'undefined' ? FuinImporters : null);
     const res = importers.importJSON(raw);
-    await processImportedEntries(res.entries, res.format === 'bitwarden' ? 'Bitwarden' : 'Fuin', res);
+    const jsonFormatNames = { bitwarden: 'Bitwarden', proton: 'Proton Pass', fuin: 'Fuin' };
+    await processImportedEntries(res.entries, jsonFormatNames[res.format] || 'Fuin', res);
   } catch (err) {
     toast(t('toastInvalidFile') + err.message);
   }
@@ -3840,7 +3869,7 @@ async function importCSV() {
   try {
     const importers = window.FuinImporters || (typeof FuinImporters !== 'undefined' ? FuinImporters : null);
     const res = importers.importCSV(raw);
-    const formatNames = { bitwarden: 'Bitwarden', lastpass: 'LastPass', '1password': '1Password', chrome: 'Chrome/Edge', fuin: 'Fuin' };
+    const formatNames = { bitwarden: 'Bitwarden', lastpass: 'LastPass', '1password': '1Password', proton: 'Proton Pass', chrome: 'Chrome/Edge', fuin: 'Fuin' };
     await processImportedEntries(res.entries, formatNames[res.format] || 'CSV', res);
   } catch (err) {
     toast(t('toastCsvUnreadable') + err.message);
@@ -4298,6 +4327,9 @@ function initAppListeners() {
     if (e.target.id === 'backupHistoryOverlay') closeBackupHistoryModal();
   });
   window.FuinWhatsNewController?.init();
+  document.getElementById('btnSupportFuin')?.addEventListener('click', () => {
+    api.openUrl('https://fuindev.lemonsqueezy.com/checkout/buy/c898c753-098b-4c0b-a721-77332db06bdc');
+  });
 
   const toggleAutoUpdate = document.getElementById('toggleAutoUpdateCheck');
   if (toggleAutoUpdate) {

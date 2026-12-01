@@ -285,7 +285,7 @@ async function runAll() {
     const mobileEntries = [
       { id: '2', site: 'gitlab.com', username: 'mobile_user', password: 'mobile_pw', updatedAt: 150 }
     ];
-    const validEnc = syncLan.encryptLanPayload({ entries: mobileEntries }, pairKey);
+    const validEnc = syncLan.encryptLanPayload({ entries: mobileEntries, timestamp: Date.now() }, pairKey);
 
     const successResponse = await makePostRequest(assignedPort, '/sync', {
       deviceId: mobileId,
@@ -489,7 +489,7 @@ async function runAll() {
     assert.strictEqual(pairRes.status, 200);
 
     // 2. Eşleşme kesinleşti, şimdi /sync isteğini gönderiyor
-    const mobilePayload = { entries: [{ id: '2', site: 'mobile.com', username: 'm', password: 'pw', updatedAt: 200 }] };
+    const mobilePayload = { entries: [{ id: '2', site: 'mobile.com', username: 'm', password: 'pw', updatedAt: 200 }], timestamp: Date.now() };
     const enc = syncLan.encryptLanPayload(mobilePayload, pairKeyBuf);
 
     const syncRes = await makePostRequest(port, '/sync', {
@@ -558,7 +558,7 @@ async function runAll() {
     });
     assert.strictEqual(pairRes1.status, 200);
 
-    const enc1 = syncLan.encryptLanPayload({ entries: [] }, key1);
+    const enc1 = syncLan.encryptLanPayload({ entries: [], timestamp: Date.now() }, key1);
     const res1 = await makePostRequest(p1, '/sync', {
       deviceId: qr1.deviceId,
       mobileDeviceId: 'phone-iphone-15',
@@ -588,7 +588,7 @@ async function runAll() {
     });
     assert.strictEqual(pairRes2.status, 200);
 
-    const enc2 = syncLan.encryptLanPayload({ entries: [] }, key2);
+    const enc2 = syncLan.encryptLanPayload({ entries: [], timestamp: Date.now() }, key2);
     const res2 = await makePostRequest(p2, '/sync', {
       deviceId: qr2.deviceId,
       mobileDeviceId: 'phone-pixel-8',
@@ -619,7 +619,7 @@ async function runAll() {
     // 6. Pixel 8 hala başarıyla bağlanabilmeli
     await server.start({ port: 0 });
     const p3 = server.getPort();
-    const encPixel = syncLan.encryptLanPayload({ entries: [] }, key2);
+    const encPixel = syncLan.encryptLanPayload({ entries: [], timestamp: Date.now() }, key2);
     const resPixel = await makePostRequest(p3, '/sync', {
       deviceId: qr2.deviceId,
       mobileDeviceId: 'phone-pixel-8',

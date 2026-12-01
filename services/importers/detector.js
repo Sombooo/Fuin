@@ -179,6 +179,24 @@
           if (Array.isArray(parsed.items) || (parsed.folders && Array.isArray(parsed.folders))) {
             return { format: 'bitwarden', type: 'json', confidence: 'high', isEncrypted: false };
           }
+          // Proton Pass JSON export (data.json inside export ZIP)
+          if (parsed.vaults && typeof parsed.vaults === 'object' && !Array.isArray(parsed.vaults) && !parsed.entries) {
+            var vaultKeys = Object.keys(parsed.vaults);
+            var hasProtonVault = false;
+            for (var vi = 0; vi < vaultKeys.length; vi++) {
+              var vk = vaultKeys[vi];
+              if (vk === '__proto__' || vk === 'constructor' || vk === 'prototype') continue;
+              if (!Object.prototype.hasOwnProperty.call(parsed.vaults, vk)) continue;
+              var vObj = parsed.vaults[vk];
+              if (vObj && typeof vObj === 'object' && Array.isArray(vObj.items)) {
+                hasProtonVault = true;
+                break;
+              }
+            }
+            if (hasProtonVault || typeof parsed.userId === 'string') {
+              return { format: 'proton', type: 'json', confidence: 'high', isEncrypted: false };
+            }
+          }
           // Fuin native full vault JSON
           if (parsed.type === 'fuin/vault' || (parsed.entries && Array.isArray(parsed.entries))) {
             return { format: 'fuin', type: 'json', confidence: 'high', isEncrypted: false };
@@ -234,6 +252,16 @@
       return { format: '1password', type: 'csv', confidence: 'high' };
     }
 
+    // Proton Pass CSV: type,name,url,email,username,password,note,totp,createTime,modifyTime,vault
+    if (
+      has('email') &&
+      has('username') &&
+      has('password') &&
+      (has('vault') || has('createtime') || has('modifytime'))
+    ) {
+      return { format: 'proton', type: 'csv', confidence: 'high' };
+    }
+
     // Google Chrome / Edge / Brave CSV: name,url,username,password,note (plus localized TR variants)
     if (
       hasAny(['name', 'ad', 'isim', 'başlık', 'site adı']) &&
@@ -262,7 +290,7 @@
 
   /**
    * Primary detection entry point matching project contract:
-   * returns 'bitwarden' | 'lastpass' | '1password' | 'chrome' | 'fuin' | 'unknown'
+   * returns 'bitwarden' | 'lastpass' | '1password' | 'proton' | 'chrome' | 'fuin' | 'unknown'
    * @param {string} text Raw file content.
    * @returns {string} Detected format name.
    */

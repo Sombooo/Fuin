@@ -256,6 +256,9 @@ const TRANSLATIONS = {
     whatsNewSub: "Son sürümlerdeki güncellemeleri, özellikleri ve güvenlik iyileştirmelerini görüntüleyin.",
     whatsNewBtn: 'Yama Notlarını Gör',
     whatsNewGotIt: 'Harika, Anladım',
+    supportFuinTitle: "Fuin'i Destekle",
+    supportFuinSub: 'Açık kaynak geliştirmeye bir kahve ile destek olun.',
+    supportFuinBtn: 'Buy Me a Coffee ↗',
     whatsNewFooterOffline: 'Fuin — %100 Çevrimdışı, Sıfır Bulut & Güvenli',
     slogan: 'Quietly secure.',
 
@@ -738,6 +741,9 @@ const TRANSLATIONS = {
     whatsNewSub: "View recent updates, new features, and security enhancements.",
     whatsNewBtn: 'View Release Notes',
     whatsNewGotIt: 'Got It',
+    supportFuinTitle: 'Support Fuin',
+    supportFuinSub: 'Support open-source development with a coffee.',
+    supportFuinBtn: 'Buy Me a Coffee ↗',
     whatsNewFooterOffline: 'Fuin — 100% Offline, Zero Cloud & Secure',
     slogan: 'Quietly secure.',
 

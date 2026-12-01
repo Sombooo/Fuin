@@ -124,21 +124,28 @@
     return str;
   }
 
+  function normalizeTotpAlgorithm(raw) {
+    var alg = String(raw || 'SHA-1').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (alg === 'SHA256') return 'SHA-256';
+    if (alg === 'SHA512') return 'SHA-512';
+    return 'SHA-1';
+  }
+
   /**
    * Parses an otpauth://totp/... QR payload or raw Base32 secret string.
-   * Extracts secret, optional issuer, account label, digits, and period.
+   * Extracts secret, optional issuer, account label, digits, period, and algorithm.
    *
    * @param {string} input
-   * @returns {{ valid: boolean, secret: string, issuer: string, account: string, digits: number, period: number, error?: string }}
+   * @returns {{ valid: boolean, secret: string, issuer: string, account: string, digits: number, period: number, algorithm: string, error?: string }}
    */
   function parseOtpAuthUri(input) {
     if (typeof input !== 'string' || !input.trim()) {
-      return { valid: false, secret: '', issuer: '', account: '', digits: 6, period: 30, error: 'empty' };
+      return { valid: false, secret: '', issuer: '', account: '', digits: 6, period: 30, algorithm: 'SHA-1', error: 'empty' };
     }
     var trimmed = input.trim();
     if (/^otpauth:\/\//i.test(trimmed)) {
       if (!/^otpauth:\/\/totp(\/|\?|$)/i.test(trimmed)) {
-        return { valid: false, secret: '', issuer: '', account: '', digits: 6, period: 30, error: 'unsupported-otp-type' };
+        return { valid: false, secret: '', issuer: '', account: '', digits: 6, period: 30, algorithm: 'SHA-1', error: 'unsupported-otp-type' };
       }
       var rest = trimmed.replace(/^otpauth:\/\/totp\/?/i, '');
       var qIdx = rest.indexOf('?');
@@ -174,20 +181,21 @@
 
       var rawSecret = String(params.secret || '').toUpperCase().replace(/[\s=-]/g, '');
       if (!rawSecret || !/^[A-Z2-7]+$/.test(rawSecret)) {
-        return { valid: false, secret: '', issuer: '', account: '', digits: 6, period: 30, error: 'invalid-secret' };
+        return { valid: false, secret: '', issuer: '', account: '', digits: 6, period: 30, algorithm: 'SHA-1', error: 'invalid-secret' };
       }
       try {
         if (base32Decode(rawSecret).length === 0) {
-          return { valid: false, secret: '', issuer: '', account: '', digits: 6, period: 30, error: 'invalid-secret' };
+          return { valid: false, secret: '', issuer: '', account: '', digits: 6, period: 30, algorithm: 'SHA-1', error: 'invalid-secret' };
         }
       } catch (_) {
-        return { valid: false, secret: '', issuer: '', account: '', digits: 6, period: 30, error: 'invalid-secret' };
+        return { valid: false, secret: '', issuer: '', account: '', digits: 6, period: 30, algorithm: 'SHA-1', error: 'invalid-secret' };
       }
 
       var digits = parseInt(params.digits, 10);
       if (!Number.isFinite(digits) || digits < 6 || digits > 8) digits = 6;
       var period = parseInt(params.period, 10);
       if (!Number.isFinite(period) || period <= 0) period = 30;
+      var algorithm = normalizeTotpAlgorithm(params.algorithm);
 
       return {
         valid: true,
@@ -195,7 +203,8 @@
         issuer: String(params.issuer || labelIssuer || '').trim(),
         account: String(labelAccount || '').trim(),
         digits: digits,
-        period: period
+        period: period,
+        algorithm: algorithm
       };
     }
 
@@ -416,6 +425,18 @@
     return computeHMACNode(keyBytes, messageBytes, algorithm);
   }
 
+  function resolveTotpParams(secret, options) {
+    options = options || {};
+    var uriParsed = null;
+    if (typeof secret === 'string' && /^otpauth:\/\//i.test(secret.trim())) {
+      uriParsed = parseOtpAuthUri(secret);
+    }
+    var digits = options.digits || (uriParsed && uriParsed.valid ? uriParsed.digits : 6);
+    var period = options.period || (uriParsed && uriParsed.valid ? uriParsed.period : 30);
+    var algorithm = options.algorithm || (uriParsed && uriParsed.valid ? uriParsed.algorithm : 'SHA-1');
+    return { digits: digits, period: period, algorithm: algorithm };
+  }
+
   /**
    * Computes RFC 6238 TOTP code asynchronously.
    *
@@ -426,9 +447,10 @@
   async function generateTOTP(secret, options) {
     if (!secret) throw new Error('Secret key is required');
     options = options || {};
-    var digits = options.digits || 6;
-    var period = options.period || 30;
-    var algorithm = options.algorithm || 'SHA-1';
+    var resolved = resolveTotpParams(secret, options);
+    var digits = resolved.digits;
+    var period = resolved.period;
+    var algorithm = resolved.algorithm;
     var keyBytes = base32Decode(secret, options);
     if (keyBytes.length === 0) throw new Error('Decoded secret key is empty');
 
@@ -454,9 +476,10 @@
   function generateTOTPSync(secret, options) {
     if (!secret) throw new Error('Secret key is required');
     options = options || {};
-    var digits = options.digits || 6;
-    var period = options.period || 30;
-    var algorithm = options.algorithm || 'SHA-1';
+    var resolved = resolveTotpParams(secret, options);
+    var digits = resolved.digits;
+    var period = resolved.period;
+    var algorithm = resolved.algorithm;
     var keyBytes = base32Decode(secret, options);
     if (keyBytes.length === 0) throw new Error('Decoded secret key is empty');
 
@@ -495,8 +518,9 @@
    */
   async function calculateTOTP(secret, timestamp, options) {
     options = options || {};
-    var period = options.period || 30;
-    var digits = options.digits || 6;
+    var resolved = resolveTotpParams(secret, options);
+    var period = resolved.period;
+    var digits = resolved.digits;
     var nowSec = parseTimestampSec(timestamp, options.isMilliseconds);
     var elapsedInPeriod = nowSec % period;
     var secondsRemaining = period - elapsedInPeriod;
@@ -507,6 +531,7 @@
     genOpts.timestamp = nowSec;
     genOpts.digits = digits;
     genOpts.period = period;
+    genOpts.algorithm = resolved.algorithm;
 
     try {
       var token = await generateTOTP(secret, genOpts);

@@ -143,6 +143,18 @@
     return found || null;
   }
 
+  function findChecksumsSigAsset(release) {
+    if (!release || !Array.isArray(release.assets)) return null;
+    const found = release.assets.find(
+      (a) =>
+        a &&
+        typeof a.name === 'string' &&
+        a.name.trim().toLowerCase() === 'sha256sums.txt.sig' &&
+        isTrustedFuinDownloadUrl(a.browser_download_url)
+    );
+    return found || null;
+  }
+
   function findPlatformAsset(release) {
     if (!release || !Array.isArray(release.assets)) return null;
     const platform = window.kekkai?.platform || 'darwin';
@@ -302,11 +314,13 @@
             try {
               const expectedSha256 = extractExpectedSha256(asset, latestRelease.body);
               const checksumsAsset = findChecksumsAsset(latestRelease);
+              const checksumsSigAsset = findChecksumsSigAsset(latestRelease);
               const res = await window.kekkai.downloadUpdate({
                 url: asset.browser_download_url,
                 filename: asset.name,
                 expectedSha256,
-                checksumUrl: checksumsAsset?.browser_download_url || null
+                checksumUrl: checksumsAsset?.browser_download_url || null,
+                checksumSigUrl: checksumsSigAsset?.browser_download_url || null
               });
               if (res && res.success === true && res.verified === true && res.filePath) {
                 downloadedFilePath = res.filePath;
@@ -370,6 +384,7 @@
     isAutoUpdateCheckEnabled,
     findPlatformAsset,
     findChecksumsAsset,
+    findChecksumsSigAsset,
     extractExpectedSha256,
     isTrustedFuinDownloadUrl,
     onLanguageChanged,

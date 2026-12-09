@@ -5,7 +5,7 @@ let master = '', entries = [], editId = null, curView = 'all', totpIv = null;
 
 let sessionKey = null;
 const _pwScoreCache = new WeakMap();
-const RAM_SECRET_FIELDS = ['password', 'totp', 'cardNumber', 'cardCvv', 'cardPin', 'secureNote'];
+const RAM_SECRET_FIELDS = ['password', 'totp', 'cardNumber', 'cardCvv', 'cardPin', 'secureNote', 'sshPrivateKey', 'passkeyPrivateKey'];
 
 async function memEncrypt(text) {
   if (text === null || text === undefined || text === '') return null;
@@ -59,6 +59,57 @@ async function transformHistorySecrets(history, fn, fallbackEmpty) {
   }));
 }
 
+function normalizeTags(raw) {
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    list = raw.split(/[,;]/);
+  }
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item.replace(/^#+/, '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 32);
+    if (!cleaned) continue;
+    const lower = cleaned.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(cleaned);
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
+function normalizeCustomFields(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const f of raw) {
+    if (!f || typeof f !== 'object') continue;
+    const label = typeof f.label === 'string' ? f.label.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64) : '';
+    if (!label || label === '__proto__' || label === 'constructor' || label === 'prototype') continue;
+    const hidden = Boolean(f.hidden);
+    const val = f.value === undefined || f.value === null ? '' : f.value;
+    if (val === '' && !label) continue;
+    out.push({ label, value: val, hidden });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+async function transformCustomFieldsSecrets(fields, fn) {
+  const clean = normalizeCustomFields(fields);
+  return Promise.all(clean.map(async (f) => {
+    if (!f.hidden) {
+      const plain = typeof f.value === 'string' ? f.value : (f.value ? await memDecrypt(f.value) : '');
+      return { label: f.label, value: plain, hidden: false };
+    }
+    const raw = typeof f.value === 'string' ? scrubLegacySecret('password', f.value) : f.value;
+    const converted = await fn(raw);
+    return { label: f.label, value: converted, hidden: true };
+  }));
+}
+
 async function serializeEntryPlain(e) {
   const out = { ...e, type: e.type || 'login' };
   for (const field of RAM_SECRET_FIELDS) {
@@ -66,6 +117,12 @@ async function serializeEntryPlain(e) {
   }
   if (Array.isArray(e.history)) {
     out.history = await transformHistorySecrets(e.history, memDecrypt);
+  }
+  if (Array.isArray(e.tags)) {
+    out.tags = normalizeTags(e.tags);
+  }
+  if (Array.isArray(e.customFields)) {
+    out.customFields = await transformCustomFieldsSecrets(e.customFields, memDecrypt);
   }
   return out;
 }
@@ -79,6 +136,12 @@ async function hydrateEntryMemory(e, id = null) {
   }
   if (Array.isArray(e.history)) {
     out.history = await transformHistorySecrets(e.history, memEncrypt, '');
+  }
+  if (e.tags !== undefined) {
+    out.tags = normalizeTags(e.tags);
+  }
+  if (Array.isArray(e.customFields)) {
+    out.customFields = await transformCustomFieldsSecrets(e.customFields, memEncrypt);
   }
   return out;
 }
@@ -337,6 +400,8 @@ async function unlock() {
   renderCategoryNav();
   loadSyncSettings();
   api.setUnlockState(true);
+  syncSshKeysToAgent().catch(() => {});
+  refreshSshAgentSettingsUI().catch(() => {});
   silentCheckForUpdates();
   checkRecoveryStatus();
   if (exists && window.FuinWhatsNewController) {
@@ -391,10 +456,14 @@ function lock() {
     }
   });
   try { api?.clearSyncKey?.(); } catch {}
-  ['f-site','f-user','f-pw','f-note','f-url','f-totp','f-cardholder','f-card-number','f-card-expiry','f-card-cvv','f-card-pin','f-secure-note','recoveryInp','newPwInp','genPwResult','syncPasswordInput','curPwInp','newMasterPwInp','newMasterPwConfirmInp','repromptPwInp','verifyRecoveryInp'].forEach(id => {
+  ['f-site','f-user','f-pw','f-note','f-tags','f-url','f-totp','f-cardholder','f-card-number','f-card-expiry','f-card-cvv','f-card-pin','f-secure-note','f-ssh-pubkey','f-ssh-privkey','recoveryInp','newPwInp','genPwResult','syncPasswordInput','curPwInp','newMasterPwInp','newMasterPwConfirmInp','repromptPwInp','verifyRecoveryInp'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
+  const sshFpEl = document.getElementById('f-ssh-fingerprint');
+  if (sshFpEl) sshFpEl.textContent = '';
+  const cfListEl = document.getElementById('customFieldsList');
+  if (cfListEl) cfListEl.innerHTML = '';
   ['curPwInp','newMasterPwInp','newMasterPwConfirmInp','f-pw','f-card-cvv','f-card-pin','newPwInp','repromptPwInp','masterInp'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.type = 'password';
@@ -736,6 +805,7 @@ api.onExtRevealRequest(async (req) => {
     try {
       api.extRespond(req.requestId, { username: entry.username, password: await memDecrypt(entry.password) });
       toast(t('toastExtCredSent'));
+      await autoCopyTotpSecureIfPresent(entry);
     } catch {
       api.extRespond(req.requestId, { error: 'internal-error' });
     }
@@ -749,8 +819,45 @@ api.onExtRevealRequest(async (req) => {
   document.getElementById('extRevealOverlay').classList.add('open');
 });
 
+async function computeTotpCodeForEntry(entry) {
+  if (!entry || !entry.totp) return null;
+  try {
+    const secret = await memDecrypt(entry.totp);
+    if (!secret) return null;
+    if (typeof TotpEngine !== 'undefined' && TotpEngine.calculateTOTP) {
+      const res = await TotpEngine.calculateTOTP(secret);
+      const token = res && (res.token || res.formattedToken);
+      return token ? String(token).replace(/\s+/g, '') : null;
+    }
+    const raw = await getTOTP(secret);
+    return raw ? String(raw).replace(/\s+/g, '') : null;
+  } catch {
+    return null;
+  }
+}
+
+async function autoCopyTotpSecureIfPresent(entry) {
+  if (!entry || !entry.totp) return;
+  try {
+    const code = await computeTotpCodeForEntry(entry);
+    if (code) {
+      await copySecure(code, t('toastTotpCopied'), 30000);
+    }
+  } catch {}
+}
+
 async function performExtCopySecure(entry, field, requestId) {
   try {
+    if (field === 'totp') {
+      const code = await computeTotpCodeForEntry(entry);
+      if (!code) {
+        api.extRespond(requestId, { error: 'not-found' });
+        return;
+      }
+      await copySecure(code, t('toastTotpCopied'), 30000);
+      api.extRespond(requestId, { ok: true });
+      return;
+    }
     if (field === 'cardNumber') {
       if (entry.type !== 'card' || !entry.cardNumber) {
         api.extRespond(requestId, { error: 'not-found' });
@@ -1089,6 +1196,7 @@ async function approveExtReveal() {
     }
     api.extRespond(requestId, { username: entry.username, password: await memDecrypt(entry.password) });
     toast(t('toastExtCredSent'));
+    await autoCopyTotpSecureIfPresent(entry);
   } catch (err) {
     api.extRespond(requestId, { error: 'internal-error' });
   }
@@ -1101,7 +1209,169 @@ function denyExtReveal() {
   api.extRespond(requestId, { error: 'denied' });
 }
 
+if (api.onExtPasskeyCreateRequest) {
+  api.onExtPasskeyCreateRequest(async (req) => {
+    if (!req || !req.requestId) return;
+    if (!master || !sessionKey || !api.passkeyCreateCrypto) {
+      api.extRespond(req.requestId, { fallback: true, error: 'locked' });
+      return;
+    }
+    try {
+      const targetRp = String(req.rpId || req.hostname || '').toLowerCase().replace(/\.+$/, '');
+      if (Array.isArray(req.excludeCredentials) && req.excludeCredentials.length > 0) {
+        const existsAlready = entries.some(e =>
+          e && !e.isDeleted && e.type === 'passkey' &&
+          e.passkeyRpId === targetRp &&
+          req.excludeCredentials.includes(e.passkeyCredentialId)
+        );
+        if (existsAlready) {
+          api.extRespond(req.requestId, { fallback: true, error: 'already-exists' });
+          return;
+        }
+      }
+
+      const res = await api.passkeyCreateCrypto(req);
+      if (!res || !res.ok || res.fallback || !res.credentialRecord || !res.webauthnResponse) {
+        api.extRespond(req.requestId, { fallback: true, error: res?.error || 'declined' });
+        return;
+      }
+
+      const rec = res.credentialRecord;
+      const now = Date.now();
+      const plainEntry = {
+        id: crypto.randomUUID(),
+        type: 'passkey',
+        site: rec.rpName || rec.rpId,
+        title: rec.rpName || rec.rpId,
+        username: rec.userName || rec.userDisplayName || rec.rpId,
+        password: '',
+        totp: '',
+        url: req.origin || `https://${rec.rpId}`,
+        note: '',
+        notes: '',
+        category: 'Diğer',
+        fav: false,
+        reprompt: false,
+        isDeleted: false,
+        deletedAt: null,
+        created: now,
+        createdAt: now,
+        updated: now,
+        updatedAt: now,
+        history: [],
+        passkeyRpId: rec.rpId,
+        passkeyRpName: rec.rpName,
+        passkeyCredentialId: rec.credentialId,
+        passkeyUserHandle: rec.userHandle,
+        passkeyUserName: rec.userName || rec.userDisplayName || '',
+        passkeyAlg: rec.alg,
+        passkeySignCount: 0,
+        passkeyPublicKeySpki: rec.publicKeySpkiB64u,
+        passkeyPrivateKey: rec.privateKeyPem,
+      };
+      const hydrated = await hydrateEntryMemory(plainEntry, plainEntry.id);
+      entries.unshift(hydrated);
+      await persist();
+      renderList();
+      toast(`${t('toastPasskeyCreated')}: ${rec.rpId}`);
+      api.extRespond(req.requestId, { ok: true, credential: res.webauthnResponse });
+    } catch {
+      api.extRespond(req.requestId, { fallback: true });
+    }
+  });
+}
+
+if (api.onExtPasskeyGetRequest) {
+  api.onExtPasskeyGetRequest(async (req) => {
+    if (!req || !req.requestId) return;
+    if (!master || !sessionKey || !api.passkeySignCrypto) {
+      api.extRespond(req.requestId, { fallback: true, error: 'locked' });
+      return;
+    }
+    try {
+      const targetRp = String(req.rpId || req.hostname || '').toLowerCase().replace(/\.+$/, '');
+      const allowList = Array.isArray(req.allowCredentials) ? req.allowCredentials : [];
+      const candidates = entries.filter(e => {
+        if (!e || e.isDeleted || e.type !== 'passkey') return false;
+        if (String(e.passkeyRpId || '').toLowerCase() !== targetRp) return false;
+        if (allowList.length > 0 && !allowList.includes(e.passkeyCredentialId)) return false;
+        return true;
+      });
+      if (candidates.length === 0) {
+        api.extRespond(req.requestId, { fallback: true, error: 'no-matching-passkey' });
+        return;
+      }
+      candidates.sort((a, b) => (b.updatedAt || b.updated || 0) - (a.updatedAt || a.updated || 0));
+      // Request OS approval & multi-account selection BEFORE decrypting any private key in renderer RAM
+      let match = candidates[0];
+      let approvalToken = null;
+      if (api.passkeyApproveGet) {
+        const candidateMeta = candidates.map(c => ({
+          id: c.id,
+          credentialId: c.passkeyCredentialId,
+          userName: c.passkeyUserName || c.username || '',
+          rpName: c.passkeyRpName || c.site || c.title || '',
+        }));
+        const approval = await api.passkeyApproveGet({
+          rpId: targetRp,
+          origin: req.origin,
+          candidates: candidateMeta,
+        });
+        if (!approval || !approval.ok || approval.fallback || !approval.selectedId || !approval.approvalToken) {
+          api.extRespond(req.requestId, { fallback: true, error: approval?.error || 'declined' });
+          return;
+        }
+        match = candidates.find(c => c.id === approval.selectedId) || null;
+        if (!match) {
+          api.extRespond(req.requestId, { fallback: true, error: 'no-matching-passkey' });
+          return;
+        }
+        approvalToken = approval.approvalToken;
+      }
+      const plainPrivateKey = await memDecrypt(match.passkeyPrivateKey);
+      const res = await api.passkeySignCrypto(
+        {
+          passkeyRpId: match.passkeyRpId,
+          passkeyCredentialId: match.passkeyCredentialId,
+          passkeyUserHandle: match.passkeyUserHandle,
+          passkeyUserName: match.passkeyUserName,
+          passkeyAlg: match.passkeyAlg,
+          passkeySignCount: match.passkeySignCount || 0,
+          passkeyPrivateKey: plainPrivateKey,
+        },
+        req,
+        approvalToken
+      );
+      if (!res || !res.ok || res.fallback || !res.webauthnResponse) {
+        api.extRespond(req.requestId, { fallback: true, error: res?.error || 'declined' });
+        return;
+      }
+      match.passkeySignCount = res.nextSignCount;
+      match.updated = Date.now();
+      match.updatedAt = match.updated;
+      await persist();
+      renderList();
+      api.extRespond(req.requestId, { ok: true, credential: res.webauthnResponse });
+    } catch {
+      api.extRespond(req.requestId, { fallback: true });
+    }
+  });
+}
+
 document.getElementById('masterInp').addEventListener('keydown', e => e.key==='Enter' && unlock());
+
+async function syncSshKeysToAgent() {
+  if (!master || !api.sshAgentSyncKeys) return;
+  try {
+    const sshEntries = entries.filter(e => e && !e.isDeleted && e.type === 'ssh_key');
+    const plainKeys = await Promise.all(sshEntries.map(async (e) => ({
+      id: e.id,
+      title: e.site || e.title || 'SSH Key',
+      sshPrivateKey: await memDecrypt(e.sshPrivateKey),
+    })));
+    await api.sshAgentSyncKeys(plainKeys);
+  } catch {}
+}
 
 async function persist() {
   if (!master) return;
@@ -1110,6 +1380,8 @@ async function persist() {
   const enc = await api.encrypt(payload, master);
   await api.saveData(enc);
   renderCategoryNav();
+  syncSshKeysToAgent().catch(() => {});
+  refreshSshAgentSettingsUI().catch(() => {});
 }
 
 // ── KATEGORİLER (Faz 3) ─────────────────────────────────────────────
@@ -1227,6 +1499,8 @@ function setView(v, btn) {
     else if (v==='type:login') document.getElementById('viewTitle').textContent = t('viewTitleLogins');
     else if (v==='type:card') document.getElementById('viewTitle').textContent = t('viewTitleCards');
     else if (v==='type:note') document.getElementById('viewTitle').textContent = t('viewTitleNotes');
+    else if (v==='type:ssh_key') document.getElementById('viewTitle').textContent = t('viewTitleSshKeys');
+    else if (v==='type:passkey') document.getElementById('viewTitle').textContent = t('viewTitlePasskeys');
     else document.getElementById('viewTitle').textContent = t('viewTitleAll');
     renderList();
   } else if (v.startsWith('cat:')) {
@@ -1322,12 +1596,24 @@ async function renderList() {
     else if (curView.startsWith('type:')) { const type=curView.slice(5); list = list.filter(e=>(e.type||'login')===type); }
   }
   if (q) {
+    const tagQ = q.startsWith('#') ? q.slice(1) : q;
     list = list.filter(e => {
       const site = (e.site || '').toLowerCase();
       const user = (e.username || '').toLowerCase();
       const holder = (e.cardholderName || '').toLowerCase();
       const note = (e.note || '').toLowerCase();
-      return site.includes(q) || user.includes(q) || holder.includes(q) || note.includes(q);
+      const sshFp = (e.sshFingerprint || '').toLowerCase();
+      const sshType = (e.sshKeyType || '').toLowerCase();
+      const pkRp = (e.passkeyRpId || '').toLowerCase();
+      const pkUser = (e.passkeyUserName || '').toLowerCase();
+      const tagsMatch = Array.isArray(e.tags) && tagQ && e.tags.some(tg => String(tg).toLowerCase().includes(tagQ));
+      const cfMatch = Array.isArray(e.customFields) && e.customFields.some(cf =>
+        cf && (
+          String(cf.label || '').toLowerCase().includes(q) ||
+          (!cf.hidden && typeof cf.value === 'string' && cf.value.toLowerCase().includes(q))
+        )
+      );
+      return site.includes(q) || user.includes(q) || holder.includes(q) || note.includes(q) || sshFp.includes(q) || sshType.includes(q) || pkRp.includes(q) || pkUser.includes(q) || tagsMatch || cfMatch;
     });
   }
 
@@ -1357,6 +1643,8 @@ async function renderList() {
         const type = e.type || 'login';
         const isCard = type === 'card';
         const isNote = type === 'note';
+        const isSsh = type === 'ssh_key';
+        const isPasskey = type === 'passkey';
 
         let iconHtml = '';
         if (isCard) {
@@ -1366,6 +1654,14 @@ async function renderList() {
         } else if (isNote) {
           iconHtml = `<div class="pw-icon" style="background:rgba(90,154,110,0.15); color:var(--ac); display:flex; align-items:center; justify-content:center;">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          </div>`;
+        } else if (isSsh) {
+          iconHtml = `<div class="pw-icon" style="background:rgba(90,154,110,0.15); color:var(--ac2); display:flex; align-items:center; justify-content:center;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          </div>`;
+        } else if (isPasskey) {
+          iconHtml = `<div class="pw-icon" style="background:rgba(90,154,110,0.15); color:var(--ac); display:flex; align-items:center; justify-content:center;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="4"/><path d="M4 20c0-3.3 2.7-6 6-6"/><path d="M16 14l4 4"/><path d="M20 14l-4 4"/></svg>
           </div>`;
         } else {
           iconHtml = `<div class="pw-icon">${esc(String(e.site || '').slice(0, 2).toUpperCase())}</div>`;
@@ -1383,6 +1679,20 @@ async function renderList() {
         } else if (isNote) {
           userLabel = esc(t('typeNote'));
           dotsPreview = '••••••';
+        } else if (isSsh) {
+          userLabel = esc(e.sshKeyType || t('typeSshKey'));
+          dotsPreview = e.sshFingerprint ? esc(String(e.sshFingerprint).slice(0, 22) + '…') : 'SHA256:••••';
+        } else if (isPasskey) {
+          userLabel = esc(e.passkeyUserName || e.passkeyRpId || t('typePasskey'));
+          const PASSKEY_ALG_LABELS = {
+            '-48': 'ML-DSA-44',
+            '-49': 'ML-DSA-65',
+            '-50': 'ML-DSA-87',
+            '-8': 'EdDSA',
+            '-7': 'ES256',
+          };
+          const algName = PASSKEY_ALG_LABELS[String(Number(e.passkeyAlg || -7))] || 'ES256';
+          dotsPreview = `${esc(algName)} · ${esc(t('passkeySignCountLabel'))}: ${Number(e.passkeySignCount || 0)}`;
         } else {
           userLabel = esc(e.username) || '—';
           dotsPreview = '••••••';
@@ -1409,6 +1719,17 @@ async function renderList() {
             <button class="act-btn" data-action="edit-pw" data-val="${esc(e.id)}" title="${esc(t('btnEdit'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
             <button class="act-btn del" data-action="del-pw" data-val="${esc(e.id)}" title="${esc(t('btnDel'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
           `;
+        } else if (isSsh) {
+          actionButtons = `
+            <button class="act-btn" data-action="copy-ssh-pub" data-val="${esc(e.id)}" title="${esc(t('btnCopySshPub'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+            <button class="act-btn" data-action="reveal-pw" data-val="${esc(e.id)}" title="${esc(t('showPwTitle'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            <button class="act-btn" data-action="edit-pw" data-val="${esc(e.id)}" title="${esc(t('btnEdit'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+            <button class="act-btn del" data-action="del-pw" data-val="${esc(e.id)}" title="${esc(t('btnDel'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+          `;
+        } else if (isPasskey) {
+          actionButtons = `
+            <button class="act-btn del" data-action="del-pw" data-val="${esc(e.id)}" title="${esc(t('btnDel'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+          `;
         } else {
           actionButtons = `
             ${e.totp?`<button class="act-btn" data-action="show-totp" data-val="${esc(e.id)}" title="2FA"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></button>`:''}
@@ -1432,8 +1753,10 @@ async function renderList() {
               <div class="pw-meta">
                 <span class="pw-user">${userLabel}</span>
                 <span class="pw-cat">${esc(catLabel(e.category||(isCard?'Finans':'Diğer')))}</span>
+                ${Array.isArray(e.tags) ? e.tags.slice(0, 3).map(tg => `<span class="pw-tag">#${esc(tg)}</span>`).join('') : ''}
+                ${Array.isArray(e.customFields) && e.customFields.length > 0 ? `<span class="pw-cf-badge">+${e.customFields.length} ${esc(t('cfBadgeLabel'))}</span>` : ''}
                 <span class="pw-dots" id="dot-${esc(e.id)}" title="${esc(t('clickToRevealPw'))}">${dotsPreview}</span>
-                ${!isCard && !isNote ? `<div class="str-dot ${dotClass(scores[i])}"></div>` : ''}
+                ${!isCard && !isNote && !isSsh && !isPasskey ? `<div class="str-dot ${dotClass(scores[i])}"></div>` : ''}
               </div>
             </div>
             <div class="pw-actions">
@@ -1472,6 +1795,12 @@ async function renderSecurity() {
     <div class="sec-card"><div class="sec-card-title">${t('secLanSync')}</div>
       <div class="sec-card-value">${t('secLanSyncVal')}</div>
       <div class="sec-card-sub">${t('secLanSyncSub')}</div></div>
+    <div class="sec-card"><div class="sec-card-title">${t('secPqc')}</div>
+      <div class="sec-card-value">${t('secPqcVal')}</div>
+      <div class="sec-card-sub">${t('secPqcSub')}</div></div>
+    <div class="sec-card"><div class="sec-card-title">${t('secReleaseSig')}</div>
+      <div class="sec-card-value">${t('secReleaseSigVal')}</div>
+      <div class="sec-card-sub">${t('secReleaseSigSub')}</div></div>
   `;
 }
 
@@ -1577,15 +1906,18 @@ function setModalType(type) {
   const btnLogin = document.getElementById('btnTypeLogin');
   const btnCard = document.getElementById('btnTypeCard');
   const btnNote = document.getElementById('btnTypeNote');
+  const btnSsh = document.getElementById('btnTypeSsh');
   if (btnLogin) btnLogin.classList.toggle('active', currentModalType === 'login');
   if (btnCard) btnCard.classList.toggle('active', currentModalType === 'card');
   if (btnNote) btnNote.classList.toggle('active', currentModalType === 'note');
+  if (btnSsh) btnSsh.classList.toggle('active', currentModalType === 'ssh_key');
 
   const lblSite = document.getElementById('lbl-site');
   const fSite = document.getElementById('f-site');
   const secLogin = document.getElementById('section-login-fields');
   const secCard = document.getElementById('section-card-fields');
   const secNote = document.getElementById('section-note-fields');
+  const secSsh = document.getElementById('section-ssh-fields');
   const sec2fa = document.getElementById('section-2fa-wrap');
   const fCat = document.getElementById('f-category');
 
@@ -1601,6 +1933,7 @@ function setModalType(type) {
     if (secLogin) secLogin.style.display = 'none';
     if (secCard) secCard.style.display = 'flex';
     if (secNote) secNote.style.display = 'none';
+    if (secSsh) secSsh.style.display = 'none';
     if (sec2fa) sec2fa.style.display = 'none';
   } else if (currentModalType === 'note') {
     if (lblSite) {
@@ -1614,6 +1947,21 @@ function setModalType(type) {
     if (secLogin) secLogin.style.display = 'none';
     if (secCard) secCard.style.display = 'none';
     if (secNote) secNote.style.display = 'flex';
+    if (secSsh) secSsh.style.display = 'none';
+    if (sec2fa) sec2fa.style.display = 'none';
+  } else if (currentModalType === 'ssh_key') {
+    if (lblSite) {
+      lblSite.setAttribute('data-i18n', 'fieldSshTitle');
+      lblSite.textContent = t('fieldSshTitle');
+    }
+    if (fSite) {
+      fSite.setAttribute('data-i18n-placeholder', 'fieldSshTitlePh');
+      fSite.placeholder = t('fieldSshTitlePh');
+    }
+    if (secLogin) secLogin.style.display = 'none';
+    if (secCard) secCard.style.display = 'none';
+    if (secNote) secNote.style.display = 'none';
+    if (secSsh) secSsh.style.display = 'flex';
     if (sec2fa) sec2fa.style.display = 'none';
   } else {
     // login
@@ -1628,17 +1976,108 @@ function setModalType(type) {
     if (secLogin) secLogin.style.display = 'flex';
     if (secCard) secCard.style.display = 'none';
     if (secNote) secNote.style.display = 'none';
+    if (secSsh) secSsh.style.display = 'none';
     if (sec2fa) sec2fa.style.display = 'flex';
   }
 
-  // Only auto-adjust default category (Finans <-> Diğer) unless the user chose one manually
+  // Only auto-adjust default category unless the user chose one manually
   if (fCat && !modalCategoryManuallySet) {
     if (currentModalType === 'card') {
       if (!editId || fCat.value === 'Diğer') fCat.value = 'Finans';
-    } else if (fCat.value === 'Finans') {
+    } else if (currentModalType === 'ssh_key') {
+      if (!editId || fCat.value === 'Diğer') fCat.value = 'Geliştirici / Araçlar';
+    } else if (fCat.value === 'Finans' || fCat.value === 'Geliştirici / Araçlar') {
       fCat.value = 'Diğer';
     }
   }
+}
+
+function renderCustomFieldRow(field = { label: '', value: '', hidden: false }) {
+  const list = document.getElementById('customFieldsList');
+  if (!list || list.children.length >= 20) return;
+
+  const row = document.createElement('div');
+  row.className = 'cf-row';
+
+  const labelInp = document.createElement('input');
+  labelInp.type = 'text';
+  labelInp.className = 'fi cf-label';
+  labelInp.placeholder = t('cfLabelPh');
+  labelInp.setAttribute('data-i18n-placeholder', 'cfLabelPh');
+  labelInp.maxLength = 64;
+  labelInp.autocomplete = 'off';
+  labelInp.value = field.label || '';
+
+  const valInp = document.createElement('input');
+  let isHidden = Boolean(field.hidden);
+  valInp.type = isHidden ? 'password' : 'text';
+  valInp.className = 'fi cf-value';
+  valInp.placeholder = t('cfValuePh');
+  valInp.setAttribute('data-i18n-placeholder', 'cfValuePh');
+  valInp.autocomplete = 'off';
+  valInp.spellcheck = false;
+  valInp.value = field.value != null ? String(field.value) : '';
+
+  const toggleBtn = document.createElement('button');
+  toggleBtn.type = 'button';
+  toggleBtn.className = `icon-btn cf-toggle${isHidden ? ' active' : ''}`;
+  toggleBtn.title = t('cfToggleSecretTitle');
+  toggleBtn.setAttribute('data-i18n-title', 'cfToggleSecretTitle');
+  toggleBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  toggleBtn.addEventListener('click', () => {
+    isHidden = !isHidden;
+    valInp.type = isHidden ? 'password' : 'text';
+    toggleBtn.classList.toggle('active', isHidden);
+  });
+
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'icon-btn cf-copy';
+  copyBtn.title = t('cfCopyTitle');
+  copyBtn.setAttribute('data-i18n-title', 'cfCopyTitle');
+  copyBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  copyBtn.addEventListener('click', async () => {
+    if (valInp.value) {
+      await copySecure(valInp.value, t('toastCfCopied'), 30000);
+    }
+  });
+
+  const removeBtn = document.createElement('button');
+  removeBtn.type = 'button';
+  removeBtn.className = 'icon-btn cf-remove';
+  removeBtn.title = t('cfRemoveTitle');
+  removeBtn.setAttribute('data-i18n-title', 'cfRemoveTitle');
+  removeBtn.textContent = '✕';
+  removeBtn.addEventListener('click', () => {
+    valInp.value = '';
+    labelInp.value = '';
+    row.remove();
+  });
+
+  row.appendChild(labelInp);
+  row.appendChild(valInp);
+  row.appendChild(toggleBtn);
+  row.appendChild(copyBtn);
+  row.appendChild(removeBtn);
+  list.appendChild(row);
+}
+
+function collectCustomFieldsFromModal() {
+  const list = document.getElementById('customFieldsList');
+  if (!list) return [];
+  const raw = [];
+  list.querySelectorAll('.cf-row').forEach((row) => {
+    const labelEl = row.querySelector('.cf-label');
+    const valEl = row.querySelector('.cf-value');
+    const toggleEl = row.querySelector('.cf-toggle');
+    const label = labelEl ? labelEl.value.trim() : '';
+    const value = valEl ? valEl.value : '';
+    const hidden = Boolean(toggleEl && toggleEl.classList.contains('active'));
+    if (label) {
+      raw.push({ label, value, hidden });
+    }
+  });
+  return normalizeCustomFields(raw);
 }
 
 async function openAddModal(id=null, force=false) {
@@ -1672,6 +2111,16 @@ async function openAddModal(id=null, force=false) {
     }
     sel.value = resolvedCat;
     document.getElementById('f-note').value = e.note || '';
+    const tagsEl = document.getElementById('f-tags');
+    if (tagsEl) tagsEl.value = Array.isArray(e.tags) ? e.tags.join(', ') : '';
+    const cfListEl = document.getElementById('customFieldsList');
+    if (cfListEl) {
+      cfListEl.innerHTML = '';
+      if (Array.isArray(e.customFields) && e.customFields.length > 0) {
+        const plainFields = await transformCustomFieldsSecrets(e.customFields, memDecrypt);
+        plainFields.forEach(cf => renderCustomFieldRow(cf));
+      }
+    }
     document.getElementById('f-fav').checked = !!e.fav;
     document.getElementById('f-reprompt').checked = !!e.reprompt;
 
@@ -1684,6 +2133,15 @@ async function openAddModal(id=null, force=false) {
       updateCardFormatting();
     } else if (type === 'note') {
       document.getElementById('f-secure-note').value = await memDecrypt(e.secureNote);
+    } else if (type === 'ssh_key') {
+      const algEl = document.getElementById('f-ssh-alg');
+      if (algEl) algEl.value = e.sshAlgorithm || 'ed25519';
+      const pubEl = document.getElementById('f-ssh-pubkey');
+      if (pubEl) pubEl.value = e.sshPublicKey || '';
+      const fpEl = document.getElementById('f-ssh-fingerprint');
+      if (fpEl) fpEl.textContent = e.sshFingerprint ? `${t('fieldSshFingerprint')}: ${e.sshFingerprint}` : '';
+      const privEl = document.getElementById('f-ssh-privkey');
+      if (privEl) privEl.value = await memDecrypt(e.sshPrivateKey);
     } else {
       document.getElementById('f-user').value = e.username || '';
       const pwEl = document.getElementById('f-pw');
@@ -1704,13 +2162,20 @@ async function openAddModal(id=null, force=false) {
       if (labelEl) labelEl.textContent = `${t('btnPwHistory')} (${histCount})`;
     }
   } else {
-    ['f-site','f-user','f-pw','f-note','f-url','f-totp','f-cardholder','f-card-number','f-card-expiry','f-card-cvv','f-card-pin','f-secure-note'].forEach(i => {
+    ['f-site','f-user','f-pw','f-note','f-tags','f-url','f-totp','f-cardholder','f-card-number','f-card-expiry','f-card-cvv','f-card-pin','f-secure-note','f-ssh-pubkey','f-ssh-privkey'].forEach(i => {
       const el = document.getElementById(i);
       if (el) el.value = '';
     });
+    const sshFpEl = document.getElementById('f-ssh-fingerprint');
+    if (sshFpEl) sshFpEl.textContent = '';
+    const algEl = document.getElementById('f-ssh-alg');
+    if (algEl) algEl.value = 'ed25519';
+    const cfListEl = document.getElementById('customFieldsList');
+    if (cfListEl) cfListEl.innerHTML = '';
     let defaultType = 'login';
     if (curView === 'type:card') defaultType = 'card';
     else if (curView === 'type:note') defaultType = 'note';
+    else if (curView === 'type:ssh_key') defaultType = 'ssh_key';
     modalCategoryManuallySet = false;
     sel.value = 'Diğer';
     setModalType(defaultType);
@@ -1732,7 +2197,32 @@ async function openAddModal(id=null, force=false) {
   setTimeout(()=>document.getElementById('f-site').focus(),80);
 }
 
-function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+function closeModal(id) {
+  const overlay = document.getElementById(id);
+  if (overlay) overlay.classList.remove('open');
+  if (id === 'addOverlay') {
+    ['f-site','f-user','f-pw','f-note','f-tags','f-url','f-totp','f-cardholder','f-card-number','f-card-expiry','f-card-cvv','f-card-pin','f-secure-note','f-ssh-pubkey','f-ssh-privkey'].forEach(fid => {
+      const el = document.getElementById(fid);
+      if (el) el.value = '';
+    });
+    const sshFpEl = document.getElementById('f-ssh-fingerprint');
+    if (sshFpEl) sshFpEl.textContent = '';
+    ['f-pw','f-card-cvv','f-card-pin'].forEach(fid => {
+      const el = document.getElementById(fid);
+      if (el) el.type = 'password';
+    });
+    const cfList = document.getElementById('customFieldsList');
+    if (cfList) {
+      cfList.querySelectorAll('input').forEach(inp => { inp.value = ''; });
+      cfList.innerHTML = '';
+    }
+    const zWrap = document.getElementById('zxcvbnWrap');
+    if (zWrap) zWrap.style.display = 'none';
+  } else if (id === 'pwHistoryOverlay') {
+    const histList = document.getElementById('pwHistoryList');
+    if (histList) histList.innerHTML = '';
+  }
+}
 document.getElementById('addOverlay').addEventListener('mousedown', e=>{if(e.target.id==='addOverlay')closeModal('addOverlay');});
 
 async function saveEntry() {
@@ -1755,12 +2245,19 @@ async function saveEntry() {
     }
   }
 
+  const rawTags = document.getElementById('f-tags')?.value || '';
+  const tags = normalizeTags(rawTags);
+  const plainCustomFields = collectCustomFieldsFromModal();
+  const encryptedCustomFields = await transformCustomFieldsSecrets(plainCustomFields, memEncrypt);
+
   const entry={
     id: editId||crypto.randomUUID(),
     type: currentModalType,
     site,
     category: document.getElementById('f-category').value,
     note:     document.getElementById('f-note').value.trim(),
+    tags,
+    customFields: encryptedCustomFields,
     fav:      document.getElementById('f-fav').checked,
     reprompt: document.getElementById('f-reprompt').checked,
     updated:  now,
@@ -1793,6 +2290,27 @@ async function saveEntry() {
     entry.password = await memEncrypt('');
     entry.totp = await memEncrypt('');
     entry.url = '';
+  } else if (currentModalType === 'ssh_key') {
+    const rawPriv = document.getElementById('f-ssh-privkey')?.value.trim() || '';
+    if (!rawPriv) {
+      toast(t('toastSshKeyInvalid'));
+      return;
+    }
+    try {
+      const parsed = await api.sshParsePrivateKey({ privateKeyPem: rawPriv, comment: site });
+      entry.sshAlgorithm = parsed.algorithm;
+      entry.sshKeyType = parsed.keyType;
+      entry.sshPublicKey = parsed.authorizedKey;
+      entry.sshFingerprint = parsed.fingerprint;
+      entry.sshPrivateKey = await memEncrypt(parsed.privateKeyPem);
+      entry.username = parsed.keyType;
+      entry.password = await memEncrypt('');
+      entry.totp = await memEncrypt('');
+      entry.url = '';
+    } catch {
+      toast(t('toastSshKeyInvalid'));
+      return;
+    }
   } else {
     // login
     entry.username = document.getElementById('f-user').value.trim();
@@ -1810,6 +2328,7 @@ async function saveEntry() {
   } else {
     if (currentModalType === 'card') toast(t('toastCardSaved'));
     else if (currentModalType === 'note') toast(t('toastNoteSaved'));
+    else if (currentModalType === 'ssh_key') toast(t('toastSshSaved'));
     else toast(t('toastSaved'));
   }
 }
@@ -1900,6 +2419,12 @@ async function copyNote(id) {
   }
 }
 
+async function copySshPub(id) {
+  const e = entries.find(x=>x.id===id);
+  if (!e || !e.sshPublicKey) return;
+  await copySecure(e.sshPublicKey, t('toastSshPubCopied'), 30000);
+}
+
 async function revealPw(id) {
   const el=document.getElementById('dot-'+id); if(!el)return;
   const e=entries.find(x=>x.id===id);
@@ -1913,6 +2438,8 @@ async function revealPw(id) {
         const brandInfo = detectCardBrand(rawNum);
         const brandName = (brandInfo && brandInfo.name) ? brandInfo.name : (e.cardBrand ? e.cardBrand.toUpperCase() : '');
         el.textContent = `${brandName ? brandName + ' ' : ''}•••• ${l4}`;
+      } else if (type === 'ssh_key') {
+        el.textContent = e.sshFingerprint ? String(e.sshFingerprint).slice(0, 22) + '…' : 'SHA256:••••';
       } else {
         el.textContent='••••••';
       }
@@ -1927,6 +2454,9 @@ async function revealPw(id) {
       } else if (type === 'note') {
         const content = await memDecrypt(e.secureNote);
         el.textContent = content ? (content.length > 30 ? content.slice(0, 30) + '...' : content) : '—';
+      } else if (type === 'ssh_key') {
+        const pub = e.sshPublicKey || '';
+        el.textContent = pub ? (pub.length > 36 ? pub.slice(0, 36) + '...' : pub) : '—';
       } else {
         el.textContent=await memDecrypt(e.password);
       }
@@ -2022,8 +2552,9 @@ async function handleForgot() {
   if(!recoveryEnc) {
     const rWord = t('resetConfirmWord');
     if(inp===rWord) {
+      const didReset = await api.fullReset(); // native OS onayı sonrası fuin.enc + fuin.recovery + fuin.master.enc siler
+      if (!didReset) return;
       clearRecoveryKitEnvelope();
-      await api.fullReset(); // fuin.enc + fuin.recovery + fuin.master.enc siler
       try { await api.clearTouchIdKey?.(); } catch {}
       try { await api.setUnlockState?.(false); } catch {}
       closeForgot();
@@ -3290,8 +3821,9 @@ async function confirmHardReset() {
     el.style.display='block'; el.textContent=t('hardResetConfirmHint').replace('{word}', rWord);
     return;
   }
+  const didReset = await api.fullReset(); // native OS onayı sonrası fuin.enc + fuin.recovery + fuin.master.enc hepsini siler
+  if (!didReset) return;
   clearRecoveryKitEnvelope();
-  await api.fullReset(); // fuin.enc + fuin.recovery + fuin.master.enc hepsini siler
   closeHardReset();
   toast(t('toastAppReset'));
 }
@@ -3768,6 +4300,80 @@ async function importEncryptedBackup() {
   }
 }
 
+async function exportKdbx() {
+  if (!master) { toast(t('toastLoginFirst')); return; }
+  try {
+    const exportEntries = await Promise.all(entries.map(serializeEntryPlain));
+    const datePart = new Date().toISOString().slice(0, 10);
+    const res = await api.exportKdbxFile({
+      entries: exportEntries,
+      password: master,
+      defaultName: `fuin-kasa-${datePart}.kdbx`
+    });
+    if (res && res.ok) toast(t('toastKdbxExported'));
+  } catch (err) {
+    toast(t('toastError') + ': ' + (err?.message || err));
+  }
+}
+
+async function importKdbx() {
+  if (!master) { toast(t('toastLoginFirst')); return; }
+  const sel = await api.selectKdbxImportFile();
+  if (!sel || !sel.ok) {
+    if (sel && !sel.canceled && sel.error) {
+      toast(t('toastInvalidFile') + ' (.kdbx)');
+    }
+    return;
+  }
+
+  repromptCancelAction = () => {
+    api.clearPendingKdbxImport?.();
+  };
+  repromptCustomVerifier = async (val, msgEl, inpEl) => {
+    if (!val) return false;
+    try {
+      const res = await api.decryptSelectedKdbx(val);
+      if (res && res.ok) {
+        await processImportedEntries(res.entries || [], 'KeePass (.kdbx)', { format: 'kdbx' });
+        toast(t('toastKdbxImported'));
+        return true;
+      }
+      if (msgEl) {
+        msgEl.textContent = res?.error === 'unsupported-version'
+          ? t('kdbxUnsupportedVersion')
+          : t('kdbxWrongPassword');
+        msgEl.style.display = 'block';
+      }
+      if (inpEl) {
+        inpEl.select();
+        inpEl.focus();
+      }
+      return false;
+    } catch {
+      if (msgEl) {
+        msgEl.textContent = t('kdbxWrongPassword');
+        msgEl.style.display = 'block';
+      }
+      if (inpEl) {
+        inpEl.select();
+        inpEl.focus();
+      }
+      return false;
+    }
+  };
+
+  const overlay = document.getElementById('repromptOverlay');
+  const inp = document.getElementById('repromptPwInp');
+  const msg = document.getElementById('repromptMsg');
+  if (inp) { inp.value = ''; inp.type = 'password'; }
+  if (msg) {
+    msg.textContent = t('promptKdbxPassword', { file: sel.fileName || '.kdbx' });
+    msg.style.display = 'block';
+  }
+  overlay?.classList.add('open');
+  setTimeout(() => inp?.focus(), 80);
+}
+
 async function exportJSON() {
   if (!master) { toast(t('toastLoginFirst')); return; }
   if(!confirm(t('confirmPlaintextExport'))) return;
@@ -3793,6 +4399,15 @@ function isSameImportedEntry(candidate, existing) {
   const cType = candidate.type || 'login';
   const eType = existing.type || 'login';
   if (cType !== eType) return false;
+  if (cType === 'ssh_key') {
+    if (existing.sshFingerprint && candidate.sshFingerprint && existing.sshFingerprint === candidate.sshFingerprint) return true;
+    if (existing.sshPublicKey && candidate.sshPublicKey && existing.sshPublicKey === candidate.sshPublicKey) return true;
+  }
+  if (cType === 'passkey') {
+    if (existing.passkeyCredentialId && candidate.passkeyCredentialId && existing.passkeyCredentialId === candidate.passkeyCredentialId) return true;
+    return (existing.passkeyRpId || '') === (candidate.passkeyRpId || '') &&
+      (existing.passkeyUserName || '') === (candidate.passkeyUserName || '');
+  }
   const sameTitle = (existing.site === candidate.site || existing.title === candidate.site);
   if (!sameTitle) return false;
   if (cType === 'card') {
@@ -3823,7 +4438,7 @@ async function processImportedEntries(imported, label, meta = {}) {
   );
 
   let newEntries = imported.filter(x =>
-    x && x.site && (x.password || x.type === 'note' || x.type === 'card') &&
+    x && x.site && (x.password || x.type === 'note' || x.type === 'card' || x.type === 'ssh_key' || x.type === 'passkey') &&
     !currentDecrypted.some(e => isSameImportedEntry(x, e))
   );
 
@@ -4050,6 +4665,12 @@ function refreshDynamicI18nLabels() {
   } else if (curView === 'type:note') {
     const el = document.getElementById('viewTitle');
     if (el) el.textContent = t('viewTitleNotes');
+  } else if (curView === 'type:ssh_key') {
+    const el = document.getElementById('viewTitle');
+    if (el) el.textContent = t('viewTitleSshKeys');
+  } else if (curView === 'type:passkey') {
+    const el = document.getElementById('viewTitle');
+    if (el) el.textContent = t('viewTitlePasskeys');
   } else if (curView.startsWith('cat:')) {
     const el = document.getElementById('viewTitle');
     if (el) el.textContent = catLabel(curView.slice(4)).toUpperCase();
@@ -4058,6 +4679,7 @@ function refreshDynamicI18nLabels() {
   if (curView === 'settings') {
     refreshPairedDevicesList();
     updateExtStatusUI();
+    refreshSshAgentSettingsUI().catch(() => {});
     refreshBackupSummaryBadge();
     checkRecoveryStatus();
     refreshSettingsCryptoSummary();
@@ -4065,6 +4687,8 @@ function refreshDynamicI18nLabels() {
       const sub = document.getElementById('sysUpdateCheckSub');
       if (sub) sub.textContent = `${t('sysUpdateCheckSub')} ${t('sysUpdateCurrent', { v: normalizeVersion(ver) })}`;
     });
+  } else if (curView === 'security') {
+    renderSecurity();
   }
   if (typeof setModalType === 'function') {
     setModalType(currentModalType);
@@ -4139,6 +4763,7 @@ document.addEventListener('click', (e) => {
   else if (action === 'copy-card-num') copyCardNum(val);
   else if (action === 'copy-cvv') copyCardCvv(val);
   else if (action === 'copy-note') copyNote(val);
+  else if (action === 'copy-ssh-pub') copySshPub(val);
   else if (action === 'reveal-pw') revealPw(val);
   else if (action === 'edit-pw') openAddModal(val);
   else if (action === 'del-pw') delEntry(val);
@@ -4182,12 +4807,22 @@ function initAppListeners() {
   document.getElementById('nav-logins')?.addEventListener('click', function() { setView('type:login', this); });
   document.getElementById('nav-cards')?.addEventListener('click', function() { setView('type:card', this); });
   document.getElementById('nav-notes')?.addEventListener('click', function() { setView('type:note', this); });
+  document.getElementById('nav-ssh')?.addEventListener('click', function() { setView('type:ssh_key', this); });
+  document.getElementById('nav-passkeys')?.addEventListener('click', function() { setView('type:passkey', this); });
   document.getElementById('nav-fav')?.addEventListener('click', function() { setView('fav', this); });
 
   // Modal type switcher & eye toggles
   document.getElementById('btnTypeLogin')?.addEventListener('click', () => setModalType('login'));
   document.getElementById('btnTypeCard')?.addEventListener('click', () => setModalType('card'));
   document.getElementById('btnTypeNote')?.addEventListener('click', () => setModalType('note'));
+  document.getElementById('btnTypeSsh')?.addEventListener('click', () => setModalType('ssh_key'));
+  document.getElementById('btnGenerateSshKey')?.addEventListener('click', handleGenerateSshKey);
+  document.getElementById('btnCopyModalSshPub')?.addEventListener('click', async () => {
+    const pub = document.getElementById('f-ssh-pubkey')?.value;
+    if (pub) await copySecure(pub, t('toastSshPubCopied'), 30000);
+  });
+  document.getElementById('f-ssh-privkey')?.addEventListener('change', handlePreviewSshPrivateKey);
+  document.getElementById('f-ssh-privkey')?.addEventListener('blur', handlePreviewSshPrivateKey);
   document.getElementById('f-category')?.addEventListener('change', () => {
     modalCategoryManuallySet = true;
   });
@@ -4312,6 +4947,8 @@ function initAppListeners() {
   // IO buttons
   document.getElementById('btnExportEncrypted')?.addEventListener('click', exportEncryptedBackup);
   document.getElementById('btnImportEncrypted')?.addEventListener('click', importEncryptedBackup);
+  document.getElementById('btnExportKdbx')?.addEventListener('click', exportKdbx);
+  document.getElementById('btnImportKdbx')?.addEventListener('click', importKdbx);
   document.getElementById('btnExportJSON')?.addEventListener('click', exportJSON);
   document.getElementById('btnExportCSV')?.addEventListener('click', exportCSV);
   document.getElementById('btnImportJSON')?.addEventListener('click', importJSON);
@@ -4365,6 +5002,7 @@ function initAppListeners() {
     }
   });
   document.getElementById('btnGenPw')?.addEventListener('click', genPw);
+  document.getElementById('btnAddCustomField')?.addEventListener('click', () => renderCustomFieldRow());
   document.getElementById('f-2fa-toggle')?.addEventListener('change', toggle2FA);
   document.getElementById('btnCancelAdd')?.addEventListener('click', () => closeModal('addOverlay'));
   document.getElementById('btnSaveEntry')?.addEventListener('click', saveEntry);
@@ -4502,6 +5140,118 @@ function initAppListeners() {
   document.getElementById('chromeExtIdInp')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') handleRegisterChromeExt();
   });
+
+  initSshAgentSettingsUI();
+}
+
+async function handleGenerateSshKey() {
+  if (!api.sshGenerateKey) return;
+  try {
+    const alg = document.getElementById('f-ssh-alg')?.value || 'ed25519';
+    const site = document.getElementById('f-site')?.value.trim() || 'fuin';
+    const res = await api.sshGenerateKey({ algorithm: alg, comment: site });
+    if (res) {
+      const pubEl = document.getElementById('f-ssh-pubkey');
+      const privEl = document.getElementById('f-ssh-privkey');
+      const fpEl = document.getElementById('f-ssh-fingerprint');
+      if (pubEl) pubEl.value = res.authorizedKey || '';
+      if (privEl) privEl.value = res.privateKeyPem || '';
+      if (fpEl) fpEl.textContent = res.fingerprint ? `${t('fieldSshFingerprint')}: ${res.fingerprint}` : '';
+      toast(t('toastSshGenerated'));
+    }
+  } catch (err) {
+    toast(t('toastError') + ': ' + (err?.message || err));
+  }
+}
+
+async function handlePreviewSshPrivateKey() {
+  if (!api.sshParsePrivateKey) return;
+  const privEl = document.getElementById('f-ssh-privkey');
+  const pubEl = document.getElementById('f-ssh-pubkey');
+  const fpEl = document.getElementById('f-ssh-fingerprint');
+  const algEl = document.getElementById('f-ssh-alg');
+  if (!privEl || !privEl.value.trim()) {
+    if (pubEl) pubEl.value = '';
+    if (fpEl) fpEl.textContent = '';
+    return;
+  }
+  try {
+    const site = document.getElementById('f-site')?.value.trim() || 'fuin';
+    const parsed = await api.sshParsePrivateKey({ privateKeyPem: privEl.value.trim(), comment: site });
+    if (pubEl) pubEl.value = parsed.authorizedKey || '';
+    if (fpEl) fpEl.textContent = parsed.fingerprint ? `${t('fieldSshFingerprint')}: ${parsed.fingerprint}` : '';
+    if (algEl && parsed.algorithm) algEl.value = parsed.algorithm;
+  } catch {
+    if (pubEl) pubEl.value = '';
+    if (fpEl) fpEl.textContent = '';
+  }
+}
+
+async function refreshSshAgentSettingsUI() {
+  if (!api.sshAgentGetStatus) return;
+  try {
+    const status = await api.sshAgentGetStatus();
+    const toggle = document.getElementById('sshAgentToggle');
+    const approvalToggle = document.getElementById('sshAgentApprovalToggle');
+    const badge = document.getElementById('sshAgentStatusBadge');
+    const cmdEl = document.getElementById('sshAgentExportCmd');
+    if (toggle) toggle.checked = Boolean(status.enabled);
+    if (approvalToggle) approvalToggle.checked = Boolean(status.requireApproval);
+    if (cmdEl && status.exportCommand) cmdEl.textContent = status.exportCommand;
+    if (badge) {
+      if (status.running) {
+        badge.textContent = `${t('sshAgentActive')} (${status.keyCount || 0})`;
+        badge.style.color = 'var(--ac)';
+        badge.style.background = 'rgba(90, 154, 110, 0.14)';
+        badge.style.borderColor = 'rgba(90, 154, 110, 0.35)';
+      } else {
+        badge.textContent = t('sshAgentInactive');
+        badge.style.color = 'var(--mu)';
+        badge.style.background = 'var(--paper)';
+        badge.style.borderColor = 'var(--b)';
+      }
+    }
+  } catch {}
+}
+
+function initSshAgentSettingsUI() {
+  const toggle = document.getElementById('sshAgentToggle');
+  const approvalToggle = document.getElementById('sshAgentApprovalToggle');
+  const copyBtn = document.getElementById('btnCopySshExport');
+
+  toggle?.addEventListener('change', async (e) => {
+    if (!api.sshAgentSetConfig) return;
+    try {
+      await api.sshAgentSetConfig({ enabled: Boolean(e.target.checked) });
+      if (e.target.checked) {
+        await syncSshKeysToAgent();
+      }
+      await refreshSshAgentSettingsUI();
+    } catch (err) {
+      e.target.checked = !e.target.checked;
+      toast(t('toastError') + ': ' + (err?.message || err));
+    }
+  });
+
+  approvalToggle?.addEventListener('change', async (e) => {
+    if (!api.sshAgentSetConfig) return;
+    try {
+      await api.sshAgentSetConfig({ requireApproval: Boolean(e.target.checked) });
+      await refreshSshAgentSettingsUI();
+    } catch (err) {
+      e.target.checked = !e.target.checked;
+      toast(t('toastError') + ': ' + (err?.message || err));
+    }
+  });
+
+  copyBtn?.addEventListener('click', async () => {
+    const cmd = document.getElementById('sshAgentExportCmd')?.textContent || '';
+    if (cmd) {
+      await copySecure(cmd, t('toastSshExportCopied'), 30000);
+    }
+  });
+
+  refreshSshAgentSettingsUI().catch(() => {});
 }
 
 async function handleRegisterChromeExt() {

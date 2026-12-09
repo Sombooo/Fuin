@@ -91,6 +91,24 @@ contextBridge.exposeInMainWorld('kekkai', {
 
   exportFile:          (opts)           => ipcRenderer.invoke('export-file', opts),
   importFile:          (opts)           => ipcRenderer.invoke('import-file', opts),
+  selectKdbxImportFile:()               => ipcRenderer.invoke('kdbx-select-import-file'),
+  decryptSelectedKdbx: (password)       => ipcRenderer.invoke('kdbx-decrypt-selected', { password }),
+  clearPendingKdbxImport: ()            => ipcRenderer.invoke('kdbx-clear-pending-import'),
+  exportKdbxFile:      (opts)           => ipcRenderer.invoke('export-kdbx-file', opts),
+
+  // SSH Keys & Local SSH Agent
+  sshGenerateKey:      (opts)           => ipcRenderer.invoke('ssh-generate-key', opts),
+  sshParsePrivateKey:  (opts)           => ipcRenderer.invoke('ssh-parse-private-key', opts),
+  sshAgentGetStatus:   ()               => ipcRenderer.invoke('ssh-agent-get-status'),
+  sshAgentSetConfig:   (opts)           => ipcRenderer.invoke('ssh-agent-set-config', opts),
+  sshAgentSyncKeys:    (keys)           => ipcRenderer.invoke('ssh-agent-sync-keys', { keys }),
+
+  // Passkeys (WebAuthn / FIDO2)
+  passkeyCreateCrypto: (req)            => ipcRenderer.invoke('passkey-create-crypto', req),
+  passkeyApproveGet:   (opts)           => ipcRenderer.invoke('passkey-approve-get', opts),
+  passkeySignCrypto:   (record, req, approvalToken) => ipcRenderer.invoke('passkey-sign-crypto', { record, req, approvalToken }),
+  onExtPasskeyCreateRequest: (cb)       => { const h = (_, d) => cb(d); ipcRenderer.on('ext-passkey-create-request', h); return () => ipcRenderer.removeListener('ext-passkey-create-request', h); },
+  onExtPasskeyGetRequest:    (cb)       => { const h = (_, d) => cb(d); ipcRenderer.on('ext-passkey-get-request', h); return () => ipcRenderer.removeListener('ext-passkey-get-request', h); },
 
   setLanguage:         (lang)           => ipcRenderer.invoke('set-language', lang),
   getLanguage:         ()               => ipcRenderer.invoke('get-language'),

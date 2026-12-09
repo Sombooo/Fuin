@@ -1,7 +1,7 @@
 # Fuin Security Model & Threat Whitepaper
 
-**Version:** 1.0 (Beta 5 Hardened Baseline)  
-**Date:** October 2026  
+**Version:** 1.0 (Pre-Launch Hardened Baseline)  
+**Date:** December 2026  
 **Status:** Active Architectural Standard  
 **Maintainer:** Fuin Security Core (`hellofuin@gmail.com`)  
 
@@ -59,17 +59,32 @@ flowchart TD
 ### 2.3 Vector 3: Memory Extraction & Application Tampering
 - **Adversary Capability:** A background process attempts to dump RAM, capture windows, or harvest clipboard data.
 - **Mitigations:**
-  - **Memory Pinning & Zeroization:** Sensitive key buffers in the Electron main process are pinned in physical RAM using `sodium_mlock` (`secureBuffer`) to prevent swapping to disk pagefiles, and are deterministically overwritten with `Buffer.fill(0)` immediately after use.
-  - **In-Memory Vault Entry Jailing:** While the vault is unlocked, credentials and TOTP secrets are encrypted in-memory under an ephemeral WebCrypto `sessionKey` and decrypted only when explicitly viewed or copied.
+  - **Guarded Native Memory & Zeroization:** Sensitive key buffers in the Electron main process are allocated in `sodium_malloc` guarded memory with `mprotect` (`NOACCESS`/`READONLY`/`READWRITE` transitions via `services/secureMemory.js`), pinned against swap, and deterministically wiped with `sodium_memzero` / `Buffer.fill(0)` immediately after use. SSH agent private keys live exclusively inside `GuardedKeyStore`, protected as `NOACCESS` while idle and wiped on vault lock.
+  - **In-Memory Vault Entry Jailing & DOM Scrubbing:** While the vault is unlocked, sensitive entry fields (passwords, TOTP secrets, cards, notes, `sshPrivateKey`, `passkeyPrivateKey`, and hidden `customFields`) are encrypted in-memory under an ephemeral WebCrypto `sessionKey` and decrypted only when explicitly viewed or used. Sensitive modal DOM inputs are scrubbed on modal close and vault lock.
   - **Screen Protection:** Windows on Desktop enforce `setContentProtection(true)` to defeat background screen recorders; Mobile enforces `FLAG_SECURE` (`preventScreenCaptureAsync`).
   - **Clipboard Auto-Clear:** Copied credentials are automatically purged from the operating system clipboard after 30–45 seconds with SHA-256 digest validation to prevent overwriting user data if the clipboard changed.
 
-### 2.4 Vector 4: Malicious Files, IPC Hijacking & Renderer Exploitation
-- **Adversary Capability:** A malformed Bitwarden, 1Password, or CSV import file attempts prototype pollution, or an attacker injects malicious IPC payloads into the renderer.
+### 2.4 Vector 4: Malicious Files, KDBX Imports, IPC Hijacking & Renderer Exploitation
+- **Adversary Capability:** A malformed KeePass (`.kdbx`), Bitwarden, 1Password, or CSV import file attempts XXE, resource exhaustion, or prototype pollution, or an attacker injects malicious IPC payloads into the renderer.
 - **Mitigations:**
   - **Strict Context Isolation:** Electron windows run with `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true`. The renderer communicates with the main process solely through typed, validated IPC channels in `preload.js`.
-  - **Object Prototype Immunization:** Importers sanitize incoming JSON/CSV data against prototype pollution attacks, rejecting `__proto__`, `constructor`, and `prototype` keys.
+  - **KDBX 4.0 Parser Hardening (`services/importers/kdbxService.js`):** External `.kdbx` 4.0 imports validate outer header SHA-256 and HMAC-SHA256 block streams before decrypting XML, reject XML external entities (`<!ENTITY` / XXE), enforce safe Argon2 memory/iteration bounds against DoS, and clear `_pendingKdbxImportPath` on vault lock.
+  - **Object Prototype Immunization:** Importers sanitize incoming JSON/CSV/KDBX data against prototype pollution attacks, rejecting `__proto__`, `constructor`, and `prototype` keys.
   - **URL Protocol Whitelisting:** Outbound URL handlers allow only strictly validated `http:` and `https:` schemes, blocking `file:`, `javascript:`, `data:`, `ms-msdt:`, and shell injection primitives.
+
+### 2.5 Vector 5: Built-in OpenSSH Agent Isolation (`main/sshAgent.js`)
+- **Adversary Capability:** A co-resident local process attempts to hijack `~/.fuin/ssh-agent.sock`, inject unauthorized keys, or sign SSH challenges silently.
+- **Mitigations:**
+  - **Owner-Only Socket Isolation:** The listener binds inside `0o700` `~/.fuin` on `0o600` `ssh-agent.sock` (or an isolated Windows named pipe), rejects symlinks via `lstatSync`, and verifies owner UID.
+  - **Read-Only Protocol & Guarded Keys:** Only identity listing and signing requests are served (`ADD_IDENTITY` and other write opcodes are rejected). Private keys remain in `GuardedKeyStore` (`NOACCESS` between signatures) and are wiped immediately on vault lock.
+  - **Per-Sign User Approval:** Every SSH signature challenge (login or Git commit signing) fails closed if the vault is locked and requires explicit Touch ID / OS dialog approval showing the key fingerprint and request context.
+
+### 2.6 Vector 6: WebAuthn Passkeys & Open Vault Portability
+- **Adversary Capability:** A malicious or multi-tenant HTTPS site tries to spoof an `rpId` or extract WebAuthn keys, or a user needs disaster recovery without Fuin Desktop installed.
+- **Mitigations:**
+  - **Strict `rpId` & Top-Frame Validation (`services/passkeyEngine.js`, `browser-extension/passkey-bridge.js`):** Requests are accepted only from top-level `https:` frames (`sender.frameId === 0`), blocking cross-domain, IP-literal, HTTP, and shared-hosting `MULTI_TENANT_SUFFIXES` spoofing.
+  - **CTAP2 Canonical CBOR & User Confirmation:** `ES256` (`-7`), `EdDSA` (`-8`), and post-quantum `ML-DSA-44/65/87` (`-48`/`-49`/`-50`, RFC 9964) credentials are encoded with deterministic CTAP2 Canonical CBOR and require Touch ID / OS approval displaying `rpId` and `origin`, falling back automatically to the OS/browser authenticator when locked or declined.
+  - **Open Vault Format & Standalone Recovery (`docs/VAULT_FORMAT.md`, `scripts/fuin-decrypt.js`):** The `.fuin` / `fuin.enc` binary container and KDF parameters are openly specified alongside a standalone zero-Fuin-dependency recovery CLI (`scripts/fuin-decrypt.js`) and bidirectional KDBX 4.0 export so users remain free of vendor lock-in.
 
 ---
 
@@ -99,7 +114,25 @@ Security engineering requires intellectual honesty about what is **out of scope*
 | **Transport Nonce** | 192 bits (24 bytes CSPRNG) | 192 bits (24 bytes CSPRNG) |
 | **Pairing Key Length** | 256 bits (32 bytes CSPRNG) | 256 bits (32 bytes CSPRNG) |
 | **Dual-Key Derivation** | HKDF-SHA256 (`VaultKey`, `SyncKey`) | HKDF-SHA256 (`VaultKey`, `SyncKey`) |
+| **Guarded Key Memory** | `sodium_malloc` + `mprotect` + `sodium_memzero` | Native SecureStore / hardware keystore |
+| **Passkeys (WebAuthn)** | `ES256` (`-7`), `EdDSA` (`-8`), `ML-DSA-44/65/87` (`-48`/`-49`/`-50`, RFC 9964) + Canonical CBOR | Planned (`v1.1` Credential Manager) |
+| **OpenSSH Agent** | `Ed25519` & `ECDSA P-256` (`~/.fuin/ssh-agent.sock`) | N/A (Desktop only) |
+| **Release Verification** | Hybrid `Ed25519 + ML-DSA-65` (NIST FIPS 204) | OS / Store package signing |
+| **Portable Interop** | Open `.fuin` spec (`docs/VAULT_FORMAT.md`) + KDBX 4.0 | Open `.fuin` format compatible |
 | **Storage Durability** | Atomic write + fsync + commit journal | Sandboxed storage + hardware SecureStore |
+
+### 4.1 Post-Quantum & Post-AI Cryptographic Posture
+
+Fuin's core vault and synchronization architecture avoids RSA completely and minimizes asymmetric attack surfaces against both quantum (Shor) and AI-assisted cryptanalysis:
+
+| Subsystem | Cryptographic Primitives | Post-Quantum / Post-AI Posture |
+|:---|:---|:---|
+| **Vault At-Rest (`fuin.enc` / `.fuin`)** | `Argon2id` (`128 MiB`) + `AES-256-GCM` | 256-bit symmetric encryption & memory-hard KDF; zero RSA or ECC keys. |
+| **In-Memory Session** | Non-extractable WebCrypto `AES-256-GCM` + `sodium_malloc`/`mprotect` | 256-bit symmetric RAM jailing; zero RSA or ECC keys. |
+| **LAN P2P Sync (`sync-lan.js`)** | Out-of-band 256-bit QR `pairKey` + `XChaCha20-Poly1305` | Zero central servers, zero internet transit (no cloud Harvest-Now-Decrypt-Later surface), zero RSA/ECC. Coordinated Desktop + Mobile `ML-KEM-768` PQ forward secrecy is planned for `fuin-lan-v2`. |
+| **Release Checksum Verification (`services/releaseSignature.js`)** | Hybrid `Ed25519 + ML-DSA-65` (NIST FIPS 204) | Fail-closed dual verification (both signatures must verify) via Electron/Node's native `crypto` module with zero external dependencies. |
+| **WebAuthn Passkeys (`services/passkeyEngine.js`)** | `ML-DSA-44/65/87` (RFC 9964 / FIPS 204), `ES256`, `EdDSA` | Zero RSA. Native Post-Quantum `ML-DSA` (`-48`/`-49`/`-50`, COSE `AKP`) supported alongside backward-compatible `ES256`/`EdDSA` per relying-party negotiation. |
+| **OpenSSH Agent (`main/sshAgent.js`)** | `Ed25519` / `ECDSA P-256` | Zero RSA. Uses `Ed25519` by default; OpenSSH 10.6+ hybrid `ssh-mldsa44-ed25519` is planned for `v1.1`. |
 
 ---
 

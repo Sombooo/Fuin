@@ -9,9 +9,12 @@
     "lint": "node scripts/check-static.js",
     "test": "node scripts/check-static.js && node scripts/run_all_tests.js",
     "checksums": "node scripts/generate_checksums.js",
+    "release:keygen": "node scripts/sign_release.js keygen",
+    "release:sign": "node scripts/sign_release.js sign",
+    "release:verify": "node scripts/sign_release.js verify",
     "package": "electron-builder --dir",
     "build-mac": "electron-builder --mac",
-    "build-win": "electron-builder --win --x64 && npx electron-builder install-app-deps",
+    "build-win": "electron-builder --win --x64 && npm exec --no -- electron-builder install-app-deps",
     "build-linux": "electron-builder --linux"
   },
   "devDependencies": {
@@ -20,8 +23,10 @@
     "electron-builder": "^26.15.3"
   },
   "overrides": {
-    "tar": "^7.5.22",
-    "minimatch": "^11.0.5"
+    "tar": "^8.1.5",
+    "minimatch": "^11.0.12",
+    "glob": "^15.0.3",
+    "rimraf": "^6.1.4"
   },
   "dependencies": {
     "argon2": "^0.31.2",

@@ -65,16 +65,26 @@ function makeMockResponse({ ok = true, status = 200, url, chunks = [], headers =
   };
 }
 
-function loadIsolatedMain(tmpRoot) {
+function loadIsolatedMain(tmpRoot, testPubKeys = null) {
   const userDataDir = path.join(tmpRoot, 'userData');
   const tempDir = path.join(tmpRoot, 'temp');
   fs.mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
 
+  const realReleaseSig = require('./services/releaseSignature.js');
   const mainHandlers = {};
   const openedPaths = [];
   const origReq = Module.prototype.require;
   Module.prototype.require = function (id) {
+    if (testPubKeys && (id === './services/releaseSignature.js' || id === './services/releaseSignature')) {
+      return {
+        ...realReleaseSig,
+        getPinnedReleasePublicKeys: () => testPubKeys,
+        isReleaseSignatureEnforced: (keys = testPubKeys) => realReleaseSig.isReleaseSignatureEnforced(keys),
+        verifyChecksumsSignature: (buf, sigText, keys = testPubKeys) =>
+          realReleaseSig.verifyChecksumsSignature(buf, sigText, keys)
+      };
+    }
     if (id === 'electron') {
       return {
         app: {
@@ -284,23 +294,50 @@ function sendHttpPost(port, urlPath, bodyObjOrStr, extraHeaders = {}) {
 
     // ── 2. UPD-01 & UPD-02: Private Updates Dir, Fail-Closed SHA-256 & Re-Verify ─
     console.log('\n[2. UPD-01 & UPD-02: Private Updates Dir, Fail-Closed SHA-256 & Install Re-Verify]');
-    const updEnv = loadIsolatedMain(path.join(tmpRoot, 'updater'));
+    const releaseSig = require('./services/releaseSignature.js');
+    const updKp = releaseSig.generateHybridReleaseKeypair();
+    const updPubKeys = {
+      ed25519PublicKeyPem: updKp.ed25519PublicKeyPem,
+      mldsa65PublicKeyPem: updKp.mldsa65PublicKeyPem
+    };
+    const updEnv = loadIsolatedMain(path.join(tmpRoot, 'updater'), updPubKeys);
     const mockEvent = { sender: { send: () => {} } };
+    const updChecksumUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0/SHA256SUMS.txt';
+    const updChecksumSigUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0/SHA256SUMS.txt.sig';
 
     await runTest('2.1 download-update writes to private userData/updates (never temp/fuin-updates) with 0o700/0o600', async () => {
       const bytes = Buffer.from('FUIN-OFFICIAL-UPDATER-PAYLOAD');
       const sha = crypto.createHash('sha256').update(bytes).digest('hex');
-      global.fetch = async () =>
-        makeMockResponse({
+      const sumsBuf = Buffer.from(`${sha}  Fuin-1.0.0.dmg\n`, 'utf8');
+      const sigBuf = Buffer.from(releaseSig.signChecksumsBuffer(sumsBuf, updKp), 'utf8');
+      global.fetch = async (reqUrl) => {
+        if (reqUrl === updChecksumUrl) {
+          return makeMockResponse({
+            url: 'https://objects.githubusercontent.com/SHA256SUMS.txt',
+            chunks: [sumsBuf],
+            headers: { 'content-length': sumsBuf.length }
+          });
+        }
+        if (reqUrl === updChecksumSigUrl) {
+          return makeMockResponse({
+            url: 'https://objects.githubusercontent.com/SHA256SUMS.txt.sig',
+            chunks: [sigBuf],
+            headers: { 'content-length': sigBuf.length }
+          });
+        }
+        return makeMockResponse({
           url: 'https://objects.githubusercontent.com/Fuin-1.0.0.dmg',
           chunks: [bytes],
           headers: { 'content-length': bytes.length }
         });
+      };
 
       const res = await updEnv.mainHandlers['download-update'](mockEvent, {
         url: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0/Fuin-1.0.0.dmg',
         filename: 'Fuin-1.0.0.dmg',
-        expectedSha256: sha
+        expectedSha256: sha,
+        checksumUrl: updChecksumUrl,
+        checksumSigUrl: updChecksumSigUrl
       });
 
       assert.strictEqual(res.success, true);
@@ -327,14 +364,42 @@ function sendHttpPost(port, urlPath, bodyObjOrStr, extraHeaders = {}) {
       assert.strictEqual(updEnv.openedPaths.length, 0);
     });
 
-    await runTest('2.2 download-update fails CLOSED when SHA-256 is missing; updateManager requires verified===true', async () => {
-      const res = await updEnv.mainHandlers['download-update'](mockEvent, {
+    await runTest('2.2 download-update fails CLOSED when signature or SHA-256 is missing; updateManager requires verified===true', async () => {
+      const resNoSig = await updEnv.mainHandlers['download-update'](mockEvent, {
         url: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0/Fuin-NoHash.dmg',
         filename: 'Fuin-NoHash.dmg'
       });
-      assert.strictEqual(res.success, false);
-      assert.strictEqual(res.verified, false);
-      assert.strictEqual(res.error, 'sha256-missing');
+      assert.strictEqual(resNoSig.success, false);
+      assert.strictEqual(resNoSig.verified, false);
+      assert.strictEqual(resNoSig.error, 'signature-missing');
+      assert.strictEqual(fs.existsSync(path.join(updEnv.userDataDir, 'updates', 'Fuin-NoHash.dmg')), false);
+
+      // Signed SHA256SUMS.txt that omits Fuin-NoHash.dmg -> fails CLOSED with sha256-missing
+      const sumsBuf = Buffer.from(`${'a'.repeat(64)}  Fuin-Other.dmg\n`, 'utf8');
+      const sigBuf = Buffer.from(releaseSig.signChecksumsBuffer(sumsBuf, updKp), 'utf8');
+      global.fetch = async (reqUrl) => {
+        if (reqUrl === updChecksumUrl) {
+          return makeMockResponse({
+            url: 'https://objects.githubusercontent.com/SHA256SUMS.txt',
+            chunks: [sumsBuf],
+            headers: { 'content-length': sumsBuf.length }
+          });
+        }
+        return makeMockResponse({
+          url: 'https://objects.githubusercontent.com/SHA256SUMS.txt.sig',
+          chunks: [sigBuf],
+          headers: { 'content-length': sigBuf.length }
+        });
+      };
+      const resNoHash = await updEnv.mainHandlers['download-update'](mockEvent, {
+        url: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0/Fuin-NoHash.dmg',
+        filename: 'Fuin-NoHash.dmg',
+        checksumUrl: updChecksumUrl,
+        checksumSigUrl: updChecksumSigUrl
+      });
+      assert.strictEqual(resNoHash.success, false);
+      assert.strictEqual(resNoHash.verified, false);
+      assert.strictEqual(resNoHash.error, 'sha256-missing');
       assert.strictEqual(fs.existsSync(path.join(updEnv.userDataDir, 'updates', 'Fuin-NoHash.dmg')), false);
 
       const updateMgrSrc = fs.readFileSync(path.join(__dirname, 'renderer', 'modules', 'updateManager.js'), 'utf8');

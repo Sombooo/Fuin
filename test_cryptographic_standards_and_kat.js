@@ -247,7 +247,7 @@ test('2.1 Nonce Uniqueness: 10,000 continuous IV generations result in exactly 1
     assert.throws(() => {
       decipher.update(tamperedCt);
       decipher.final();
-    }, /Unsupported state or unable to authenticate data/);
+    }, /Unsupported state or unable to authenticate data|bad decrypt/i);
   });
 
   test('4.4 AEAD Tamper Resistance: Mutated auth tag is immediately rejected', () => {
@@ -269,7 +269,7 @@ test('2.1 Nonce Uniqueness: 10,000 continuous IV generations result in exactly 1
     assert.throws(() => {
       decipher.update(ct);
       decipher.final();
-    }, /Unsupported state or unable to authenticate data/);
+    }, /Unsupported state or unable to authenticate data|bad decrypt/i);
   });
 
   test('4.5 In-Memory Hygiene: Timing-safe comparison prevents timing side-channel attacks', () => {

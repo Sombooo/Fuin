@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 
 const updateMgr = require('./renderer/modules/updateManager.js');
+const realReleaseSignature = require('./services/releaseSignature.js');
 
 const HASH_DMG = 'a'.repeat(64);
 const HASH_EXE = 'b'.repeat(64);
@@ -67,7 +68,7 @@ function makeMockResponse({ ok = true, status = 200, url, chunks = [], headers =
   };
 }
 
-function loadMainWithElectronMock(tmpDir, openedPaths = []) {
+function loadMainWithElectronMock(tmpDir, openedPaths = [], testPubKeys = null) {
   const mainHandlers = {};
   const mockMainWindow = {
     webContents: { send: () => {}, on: () => {}, setWindowOpenHandler: () => {} },
@@ -80,6 +81,15 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
   };
   const origReq = Module.prototype.require;
   Module.prototype.require = function (id) {
+    if (testPubKeys && (id === './services/releaseSignature.js' || id === './services/releaseSignature')) {
+      return {
+        ...realReleaseSignature,
+        getPinnedReleasePublicKeys: () => testPubKeys,
+        isReleaseSignatureEnforced: (keys = testPubKeys) => realReleaseSignature.isReleaseSignatureEnforced(keys),
+        verifyChecksumsSignature: (buf, sigText, keys = testPubKeys) =>
+          realReleaseSignature.verifyChecksumsSignature(buf, sigText, keys)
+      };
+    }
     if (id === 'electron') {
       return {
         app: {
@@ -291,28 +301,64 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
       assert.strictEqual(mainMod.isTrustedUpdateRedirectUrl('https://user@github.com/abc'), false);
     });
 
-    // 4. End-to-end download-update IPC handler verification
+    // 4. End-to-end download-update IPC handler verification (with pinned Hybrid Ed25519 + ML-DSA-65 enforcement)
+    const testKp = realReleaseSignature.generateHybridReleaseKeypair();
+    const testPubKeys = {
+      ed25519PublicKeyPem: testKp.ed25519PublicKeyPem,
+      mldsa65PublicKeyPem: testKp.mldsa65PublicKeyPem
+    };
+    const signedMock = loadMainWithElectronMock(tmpDir, openedPaths, testPubKeys);
+    const signedDownloadUpdate = signedMock.mainHandlers['download-update'];
+    const signedInstallUpdate = signedMock.mainHandlers['install-update'];
     const mockEvent = { sender: { send: () => {} } };
     const updatesDir = path.join(tmpDir, 'updates');
+    const defaultChecksumUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/SHA256SUMS.txt';
+    const defaultChecksumSigUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/SHA256SUMS.txt.sig';
 
-    await runTest('7. download-update passes with matching expectedSha256 and atomically renames .part -> destinationPath', async () => {
+    function makeSignedFetch(checksumsText, assetHandler) {
+      const sumsBuf = Buffer.from(checksumsText, 'utf8');
+      const sigText = realReleaseSignature.signChecksumsBuffer(sumsBuf, testKp);
+      return async (reqUrl) => {
+        if (reqUrl === defaultChecksumUrl) {
+          return makeMockResponse({
+            url: 'https://objects.githubusercontent.com/github-production-release-asset/SHA256SUMS.txt',
+            chunks: [sumsBuf],
+            headers: { 'content-length': sumsBuf.length }
+          });
+        }
+        if (reqUrl === defaultChecksumSigUrl) {
+          const sigBuf = Buffer.from(sigText, 'utf8');
+          return makeMockResponse({
+            url: 'https://objects.githubusercontent.com/github-production-release-asset/SHA256SUMS.txt.sig',
+            chunks: [sigBuf],
+            headers: { 'content-length': sigBuf.length }
+          });
+        }
+        return assetHandler(reqUrl);
+      };
+    }
+
+    await runTest('7. download-update passes with matching signed SHA256SUMS + expectedSha256 and atomically renames .part -> destinationPath', async () => {
       const payload1 = Buffer.from('FUIN-INSTALLER-CHUNK-1-');
       const payload2 = Buffer.from('FUIN-INSTALLER-CHUNK-2-VERIFIED');
       const fullPayload = Buffer.concat([payload1, payload2]);
       const expectedHash = crypto.createHash('sha256').update(fullPayload).digest('hex');
 
       const assetUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/Fuin-1.0.0-beta.12-arm64.dmg';
-      global.fetch = async () =>
+      global.fetch = makeSignedFetch(`${expectedHash}  Fuin-1.0.0-beta.12-arm64.dmg\n`, () =>
         makeMockResponse({
           url: 'https://objects.githubusercontent.com/github-production-release-asset/Fuin-1.0.0-beta.12-arm64.dmg',
           chunks: [payload1, payload2],
           headers: { 'content-length': fullPayload.length }
-        });
+        })
+      );
 
-      const res = await downloadUpdate(mockEvent, {
+      const res = await signedDownloadUpdate(mockEvent, {
         url: assetUrl,
         filename: 'Fuin-1.0.0-beta.12-arm64.dmg',
-        expectedSha256: expectedHash.toUpperCase()
+        expectedSha256: expectedHash.toUpperCase(),
+        checksumUrl: defaultChecksumUrl,
+        checksumSigUrl: defaultChecksumSigUrl
       });
 
       assert.strictEqual(res.success, true);
@@ -333,19 +379,22 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
       const destPath = path.join(updatesDir, filename);
       if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
 
-      global.fetch = async () =>
+      global.fetch = makeSignedFetch(`${expectedHash}  ${filename}\n`, () =>
         makeMockResponse({
           url: 'https://objects.githubusercontent.com/github-production-release-asset/Fuin-Tampered-Test.dmg',
           chunks: [tamperedPayload],
           headers: { 'content-length': tamperedPayload.length }
-        });
+        })
+      );
 
       await assert.rejects(
         () =>
-          downloadUpdate(mockEvent, {
+          signedDownloadUpdate(mockEvent, {
             url: `https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/${filename}`,
             filename,
-            expectedSha256: expectedHash
+            expectedSha256: expectedHash,
+            checksumUrl: defaultChecksumUrl,
+            checksumSigUrl: defaultChecksumSigUrl
           }),
         /SHA-256 integrity verification failed/
       );
@@ -365,10 +414,12 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
       for (const badHash of ['not-hex', 'abc123', 'a'.repeat(65), '   ', 12345]) {
         await assert.rejects(
           () =>
-            downloadUpdate(mockEvent, {
+            signedDownloadUpdate(mockEvent, {
               url: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/Fuin-1.0.0.dmg',
               filename: 'Fuin-1.0.0.dmg',
-              expectedSha256: badHash
+              expectedSha256: badHash,
+              checksumUrl: defaultChecksumUrl,
+              checksumSigUrl: defaultChecksumSigUrl
             }),
           /Invalid SHA-256 checksum format/
         );
@@ -376,33 +427,25 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
       assert.strictEqual(fetchCalled, false, 'Malformed expectedSha256 must fail before fetch');
     });
 
-    await runTest('10. download-update resolves SHA-256 via trusted checksumUrl (with space/dot .exe name) and verifies', async () => {
+    await runTest('10. download-update resolves SHA-256 via trusted signed checksumUrl (with space/dot .exe name) and verifies', async () => {
       const exeBytes = Buffer.from('MZ-WINDOWS-SETUP-INSTALLER-PAYLOAD');
       const exeHash = crypto.createHash('sha256').update(exeBytes).digest('hex');
-      const checksumUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/SHA256SUMS.txt';
       const assetUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/Fuin.Setup.1.0.0-beta.12.exe';
 
-      global.fetch = async (reqUrl) => {
-        if (reqUrl === checksumUrl) {
-          const text = `${exeHash}  Fuin Setup 1.0.0-beta.12.exe\n`;
-          return makeMockResponse({
-            url: 'https://objects.githubusercontent.com/github-production-release-asset/SHA256SUMS.txt',
-            chunks: [Buffer.from(text)],
-            headers: { 'content-length': Buffer.byteLength(text) }
-          });
-        }
-        return makeMockResponse({
+      global.fetch = makeSignedFetch(`${exeHash}  Fuin Setup 1.0.0-beta.12.exe\n`, () =>
+        makeMockResponse({
           url: 'https://objects.githubusercontent.com/github-production-release-asset/Fuin.Setup.1.0.0-beta.12.exe',
           chunks: [exeBytes],
           headers: { 'content-length': exeBytes.length }
-        });
-      };
+        })
+      );
 
-      const res = await downloadUpdate(mockEvent, {
+      const res = await signedDownloadUpdate(mockEvent, {
         url: assetUrl,
         filename: 'Fuin.Setup.1.0.0-beta.12.exe',
         expectedSha256: null,
-        checksumUrl
+        checksumUrl: defaultChecksumUrl,
+        checksumSigUrl: defaultChecksumSigUrl
       });
 
       assert.strictEqual(res.success, true);
@@ -410,33 +453,26 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
       assert.strictEqual(res.sha256, exeHash);
       assert.ok(fs.existsSync(res.filePath));
 
-      // Tampered installer with checksumUrl must also fail closed and clean up .part
+      // Tampered installer with signed checksumUrl must also fail closed and clean up .part
       const badExeFilename = 'Fuin.Setup.1.0.0-beta.12-tampered.exe';
       const badDestPath = path.join(updatesDir, badExeFilename);
       if (fs.existsSync(badDestPath)) fs.unlinkSync(badDestPath);
-      global.fetch = async (reqUrl) => {
-        if (reqUrl === checksumUrl) {
-          const text = `${exeHash}  Fuin Setup 1.0.0-beta.12-tampered.exe\n`;
-          return makeMockResponse({
-            url: 'https://objects.githubusercontent.com/github-production-release-asset/SHA256SUMS.txt',
-            chunks: [Buffer.from(text)],
-            headers: { 'content-length': Buffer.byteLength(text) }
-          });
-        }
-        return makeMockResponse({
+      global.fetch = makeSignedFetch(`${exeHash}  Fuin Setup 1.0.0-beta.12-tampered.exe\n`, () =>
+        makeMockResponse({
           url: 'https://objects.githubusercontent.com/github-production-release-asset/Fuin.Setup.1.0.0-beta.12-tampered.exe',
           chunks: [Buffer.from('TAMPERED-WINDOWS-EXE')],
           headers: { 'content-length': 20 }
-        });
-      };
+        })
+      );
 
       await assert.rejects(
         () =>
-          downloadUpdate(mockEvent, {
+          signedDownloadUpdate(mockEvent, {
             url: `https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/${badExeFilename}`,
             filename: badExeFilename,
             expectedSha256: null,
-            checksumUrl
+            checksumUrl: defaultChecksumUrl,
+            checksumSigUrl: defaultChecksumSigUrl
           }),
         /SHA-256 integrity verification failed/
       );
@@ -453,10 +489,11 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
 
       await assert.rejects(
         () =>
-          downloadUpdate(mockEvent, {
+          signedDownloadUpdate(mockEvent, {
             url: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/Fuin-1.0.0.dmg',
             filename: 'Fuin-1.0.0.dmg',
-            checksumUrl: 'https://evil.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/SHA256SUMS.txt'
+            checksumUrl: 'https://evil.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/SHA256SUMS.txt',
+            checksumSigUrl: defaultChecksumSigUrl
           }),
         /Unauthorized checksum source/
       );
@@ -471,10 +508,11 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
 
       await assert.rejects(
         () =>
-          downloadUpdate(mockEvent, {
+          signedDownloadUpdate(mockEvent, {
             url: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/Fuin-1.0.0.dmg',
             filename: 'Fuin-1.0.0.dmg',
-            checksumUrl: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/SHA256SUMS.txt'
+            checksumUrl: defaultChecksumUrl,
+            checksumSigUrl: defaultChecksumSigUrl
           }),
         /Untrusted redirect host during checksum download/
       );
@@ -489,35 +527,48 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
 
       await assert.rejects(
         () =>
-          downloadUpdate(mockEvent, {
+          signedDownloadUpdate(mockEvent, {
             url: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/Fuin-1.0.0.dmg',
             filename: 'Fuin-1.0.0.dmg',
-            checksumUrl: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/SHA256SUMS.txt'
+            checksumUrl: defaultChecksumUrl,
+            checksumSigUrl: defaultChecksumSigUrl
           }),
         /Checksums file exceeds maximum allowed size/
       );
     });
 
-    await runTest('12. download-update fails CLOSED when no hash or checksumUrl exists (sha256-missing)', async () => {
+    await runTest('12. download-update fails CLOSED on missing signature (signature-missing) and missing asset hash (sha256-missing)', async () => {
       const payload = Buffer.from('LEGACY-RELEASE-DMG');
       const legacyPath = path.join(updatesDir, 'Fuin-Legacy.dmg');
       if (fs.existsSync(legacyPath)) fs.unlinkSync(legacyPath);
 
-      global.fetch = async () =>
+      // Missing signature when pinned release public keys are enforced
+      const resNoSig = await signedDownloadUpdate(mockEvent, {
+        url: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.10/Fuin-Legacy.dmg',
+        filename: 'Fuin-Legacy.dmg'
+      });
+      assert.strictEqual(resNoSig.success, false);
+      assert.strictEqual(resNoSig.verified, false);
+      assert.strictEqual(resNoSig.error, 'signature-missing');
+      assert.strictEqual(fs.existsSync(legacyPath), false, 'Unsigned installer must NEVER be finalized on disk');
+
+      // Validly signed SHA256SUMS.txt that omits the requested filename -> sha256-missing
+      global.fetch = makeSignedFetch(`${HASH_DMG}  Fuin-Other.dmg\n`, () =>
         makeMockResponse({
           url: 'https://objects.githubusercontent.com/github-production-release-asset/Fuin-Legacy.dmg',
           chunks: [payload],
           headers: { 'content-length': payload.length }
-        });
-
-      const res = await downloadUpdate(mockEvent, {
+        })
+      );
+      const resNoHash = await signedDownloadUpdate(mockEvent, {
         url: 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.10/Fuin-Legacy.dmg',
-        filename: 'Fuin-Legacy.dmg'
+        filename: 'Fuin-Legacy.dmg',
+        checksumUrl: defaultChecksumUrl,
+        checksumSigUrl: defaultChecksumSigUrl
       });
-
-      assert.strictEqual(res.success, false);
-      assert.strictEqual(res.verified, false);
-      assert.strictEqual(res.error, 'sha256-missing');
+      assert.strictEqual(resNoHash.success, false);
+      assert.strictEqual(resNoHash.verified, false);
+      assert.strictEqual(resNoHash.error, 'sha256-missing');
       assert.strictEqual(fs.existsSync(legacyPath), false, 'Unverified installer must NEVER be finalized on disk');
     });
 
@@ -526,17 +577,20 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
       const expectedHash = crypto.createHash('sha256').update(payload).digest('hex');
       const filename = 'Fuin-Reverify-Test.dmg';
 
-      global.fetch = async () =>
+      global.fetch = makeSignedFetch(`${expectedHash}  ${filename}\n`, () =>
         makeMockResponse({
           url: `https://objects.githubusercontent.com/github-production-release-asset/${filename}`,
           chunks: [payload],
           headers: { 'content-length': payload.length }
-        });
+        })
+      );
 
-      const dlRes = await downloadUpdate(mockEvent, {
+      const dlRes = await signedDownloadUpdate(mockEvent, {
         url: `https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.13/${filename}`,
         filename,
-        expectedSha256: expectedHash
+        expectedSha256: expectedHash,
+        checksumUrl: defaultChecksumUrl,
+        checksumSigUrl: defaultChecksumSigUrl
       });
       assert.strictEqual(dlRes.success, true);
       assert.strictEqual(dlRes.verified, true);
@@ -547,7 +601,7 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
 
       // Valid install-update re-verifies SHA-256 and opens path
       openedPaths.length = 0;
-      const ok = await installUpdate(mockEvent, { filePath: dlRes.filePath });
+      const ok = await signedInstallUpdate(mockEvent, { filePath: dlRes.filePath });
       assert.strictEqual(ok, true);
       assert.strictEqual(openedPaths.length, 1);
 
@@ -555,7 +609,7 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
       fs.writeFileSync(dlRes.filePath, Buffer.from('TOCTOU-TAMPERED-INSTALLER-BYTES'));
       openedPaths.length = 0;
       await assert.rejects(
-        () => installUpdate(mockEvent, { filePath: dlRes.filePath }),
+        () => signedInstallUpdate(mockEvent, { filePath: dlRes.filePath }),
         /SHA-256 integrity verification failed before install/
       );
       assert.strictEqual(openedPaths.length, 0, 'Tampered installer must NEVER be passed to shell.openPath');
@@ -564,7 +618,7 @@ function loadMainWithElectronMock(tmpDir, openedPaths = []) {
       const droppedFile = path.join(updatesDir, 'Fuin-Dropped.dmg');
       fs.writeFileSync(droppedFile, Buffer.from('DROPPED-BINARY'));
       await assert.rejects(
-        () => installUpdate(mockEvent, { filePath: droppedFile }),
+        () => signedInstallUpdate(mockEvent, { filePath: droppedFile }),
         /has not passed SHA-256 verification/
       );
     });

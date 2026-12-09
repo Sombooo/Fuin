@@ -289,6 +289,39 @@ function sanitizeCardBrand(raw) {
  * @param {object} entry
  * @returns {object}
  */
+function sanitizeTags(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item.replace(/^#+/, '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 32);
+    if (!cleaned) continue;
+    const lower = cleaned.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(cleaned);
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
+function sanitizeCustomFields(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const f of raw) {
+    if (!f || typeof f !== 'object') continue;
+    const label = typeof f.label === 'string'
+      ? f.label.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64)
+      : '';
+    if (!label || label === '__proto__' || label === 'constructor' || label === 'prototype') continue;
+    const val = f.value === undefined || f.value === null ? '' : String(f.value);
+    out.push({ label, value: val, hidden: Boolean(f.hidden) });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
 function normalizeEntry(entry) {
   if (!entry || typeof entry !== 'object') return null;
 
@@ -325,6 +358,12 @@ function normalizeEntry(entry) {
 
   if (Object.prototype.hasOwnProperty.call(safeBase, 'cardBrand')) {
     safeBase.cardBrand = sanitizeCardBrand(safeBase.cardBrand);
+  }
+  if (Object.prototype.hasOwnProperty.call(safeBase, 'tags')) {
+    safeBase.tags = sanitizeTags(safeBase.tags);
+  }
+  if (Object.prototype.hasOwnProperty.call(safeBase, 'customFields')) {
+    safeBase.customFields = sanitizeCustomFields(safeBase.customFields);
   }
 
   const sanitized = {
@@ -410,6 +449,18 @@ function areCoreFieldsEqual(a, b) {
     (a.cardCvv || '') === (b.cardCvv || '') &&
     (a.cardPin || '') === (b.cardPin || '') &&
     (a.secureNote || '') === (b.secureNote || '') &&
+    (a.sshAlgorithm || '') === (b.sshAlgorithm || '') &&
+    (a.sshKeyType || '') === (b.sshKeyType || '') &&
+    (a.sshPublicKey || '') === (b.sshPublicKey || '') &&
+    (a.sshPrivateKey || '') === (b.sshPrivateKey || '') &&
+    (a.sshFingerprint || '') === (b.sshFingerprint || '') &&
+    (a.passkeyRpId || '') === (b.passkeyRpId || '') &&
+    (a.passkeyCredentialId || '') === (b.passkeyCredentialId || '') &&
+    (a.passkeyUserName || '') === (b.passkeyUserName || '') &&
+    Number(a.passkeySignCount || 0) === Number(b.passkeySignCount || 0) &&
+    (a.passkeyPrivateKey || '') === (b.passkeyPrivateKey || '') &&
+    JSON.stringify(a.tags || []) === JSON.stringify(b.tags || []) &&
+    JSON.stringify(a.customFields || []) === JSON.stringify(b.customFields || []) &&
     Boolean(a.fav) === Boolean(b.fav) &&
     (a.deletedAt || null) === (b.deletedAt || null) &&
     Boolean(a.isDeleted) === Boolean(b.isDeleted)

@@ -15,9 +15,9 @@ Your data only moves between your own devices when you explicitly initiate a syn
 - **Local LAN P2P Sync:** Transfers XChaCha20-Poly1305 encrypted vault packets directly between your Desktop and Mobile devices over your private local network (RFC1918 Wi-Fi or phone hotspot) using a temporary 120-second listener. Initial trust is established once via an optical QR code pairing exchange. No third-party servers, relays, or cloud intermediaries are ever involved.
 
 ## 4. Optional External Network Requests
-Fuin operates completely offline by default. External HTTPS requests occur only in two user-controlled scenarios:
-1. **Password Breach Check (HIBP k-Anonymity):** When you manually run a breach scan in the Health tab, Fuin sends only the first **5 characters** of each password's SHA-1 hash to `https://api.pwnedpasswords.com/range/` with `Add-Padding: true` and `cache: 'no-store'`. Your actual passwords or full hashes never leave your device.
-2. **Release Update Check:** Fuin checks the public GitHub Releases API (`https://api.github.com/repos/Sombooo/Fuin/releases/latest`) over HTTPS to notify you when a new version is available.
+Fuin stores and processes your vault completely offline. External HTTPS requests occur only in two cases:
+1. **Password Breach Check (HIBP k-Anonymity — manual):** When you manually run a breach scan in the Health tab, Fuin sends only the first **5 characters** of each password's SHA-1 hash to `https://api.pwnedpasswords.com/range/` with `Add-Padding: true` and `cache: 'no-store'`. Your actual passwords or full hashes never leave your device.
+2. **Release Update Check (beta default-on, one-click opt-out):** During beta, Desktop checks the public GitHub Releases API (`https://api.github.com/repos/Sombooo/Fuin/releases`) on startup over HTTPS so users receive security fixes promptly. No user/device identifiers, tokens, or telemetry are sent, and automatic startup checks can be disabled with one click in Settings (`fuin-auto-update-check`) for strict zero-network operation.
 
 ## 5. Browser Extension Permissions
 The Fuin Browser Extension requests only the minimum privileges required to operate:

@@ -1,4 +1,4 @@
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 const path = require('path');
 
 exports.default = async function (context) {
@@ -6,7 +6,7 @@ exports.default = async function (context) {
     const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
     console.log(`[afterPack] Applying ad-hoc code signature to: ${appPath}`);
     try {
-      execSync(`codesign --force --deep --sign - "${appPath}"`, { stdio: 'inherit' });
+      execFileSync('codesign', ['--force', '--deep', '--sign', '-', appPath], { stdio: 'inherit' });
       console.log(`[afterPack] Ad-hoc signature successfully applied.`);
     } catch (err) {
       console.error(`[afterPack] Failed to apply ad-hoc signature:`, err);

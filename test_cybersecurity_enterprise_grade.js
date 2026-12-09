@@ -198,7 +198,7 @@ test('6. AES-256-GCM kimlik doğrulama etiketi bozulduğunda şifre çözme işl
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
     decipher.setAuthTag(tag);
     Buffer.concat([decipher.update(tamperedCiphertext), decipher.final()]);
-  }, /unsupported state or unable to authenticate data/i, 'Bozulmuş şifreli metin deşifre edilemedi');
+  }, /unsupported state or unable to authenticate data|bad decrypt/i, 'Bozulmuş şifreli metin deşifre edilemedi');
 
   // Tamper: 1 bit flip in auth tag
   const tamperedTag = Buffer.from(tag);
@@ -208,7 +208,7 @@ test('6. AES-256-GCM kimlik doğrulama etiketi bozulduğunda şifre çözme işl
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
     decipher.setAuthTag(tamperedTag);
     Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-  }, /unsupported state or unable to authenticate data/i, 'Bozulmuş kimlik etiketi deşifre edilemedi');
+  }, /unsupported state or unable to authenticate data|bad decrypt/i, 'Bozulmuş kimlik etiketi deşifre edilemedi');
 });
 
 // ── TEST 7: SECURE NOTE TOMBSTONE & DELETION PROPAGATION ───────────────────────

@@ -46,7 +46,12 @@ const TEST_FILES = [
   'test_change_master_password.js',
   'test_local_isolation_hardening.js',
   'test_security_audit_desktop_core.js',
-  'test_prelaunch_audit_remediations.js'
+  'test_prelaunch_audit_remediations.js',
+  'test_threat_model_hardenings.js',
+  'test_kdbx_and_vault_format.js',
+  'test_memory_and_custom_fields.js',
+  'test_ssh_agent.js',
+  'test_passkey_webauthn.js'
 ];
 
 let totalPassedSuites = 0;

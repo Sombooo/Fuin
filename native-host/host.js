@@ -168,12 +168,29 @@ const ALLOWED_TYPES = new Set([
   'save-credential',
   'exclude-domain',
   'copy-secure',
+  'passkey-create',
+  'passkey-get',
   'handshake',
   'ping'
 ]);
 
 function clampField(val, maxLen) {
   return String(val || '').slice(0, maxLen);
+}
+
+function sanitizeIdList(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((x) => typeof x === 'string' && /^[A-Za-z0-9_-]{1,512}$/.test(x))
+    .slice(0, 32);
+}
+
+function sanitizeAlgList(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((x) => Number(x && typeof x === 'object' ? x.alg : x))
+    .filter((n) => Number.isInteger(n))
+    .slice(0, 16);
 }
 
 let inFlightCount = 0;
@@ -214,7 +231,7 @@ readMessages((msg) => {
     sanitized.entryId = clampField(msg.entryId, 128);
     sanitized.domain = clampField(msg.domain, 253);
   } else if (msg.type === 'copy-secure') {
-    const allowedFields = new Set(['username', 'password', 'cardNumber', 'cardCvv', 'secureNote']);
+    const allowedFields = new Set(['username', 'password', 'totp', 'cardNumber', 'cardCvv', 'secureNote']);
     sanitized.entryId = clampField(msg.entryId, 128);
     sanitized.domain = clampField(msg.domain, 253);
     sanitized.field = allowedFields.has(msg.field) ? msg.field : 'password';
@@ -231,6 +248,23 @@ readMessages((msg) => {
     if (msg.updateEntryId) sanitized.updateEntryId = clampField(msg.updateEntryId, 128);
   } else if (msg.type === 'exclude-domain') {
     sanitized.domain = clampField(msg.domain, 253);
+  } else if (msg.type === 'passkey-create') {
+    sanitized.origin = clampField(msg.origin, 256);
+    sanitized.hostname = clampField(msg.hostname, 253);
+    sanitized.rpId = clampField(msg.rpId, 253);
+    sanitized.rpName = clampField(msg.rpName, 128);
+    sanitized.userIdB64u = clampField(msg.userIdB64u, 256);
+    sanitized.userName = clampField(msg.userName, 256);
+    sanitized.userDisplayName = clampField(msg.userDisplayName, 256);
+    sanitized.challengeB64u = clampField(msg.challengeB64u, 512);
+    sanitized.pubKeyCredParams = sanitizeAlgList(msg.pubKeyCredParams);
+    sanitized.excludeCredentials = sanitizeIdList(msg.excludeCredentials);
+  } else if (msg.type === 'passkey-get') {
+    sanitized.origin = clampField(msg.origin, 256);
+    sanitized.hostname = clampField(msg.hostname, 253);
+    sanitized.rpId = clampField(msg.rpId, 253);
+    sanitized.challengeB64u = clampField(msg.challengeB64u, 512);
+    sanitized.allowCredentials = sanitizeIdList(msg.allowCredentials);
   } else if (msg.type === 'handshake') {
     sanitized.clientVersion = clampField(msg.clientVersion, 32);
     sanitized.protocolVersion = Number.isFinite(Number(msg.protocolVersion)) ? Number(msg.protocolVersion) : 1;

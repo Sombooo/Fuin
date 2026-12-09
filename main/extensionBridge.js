@@ -596,7 +596,7 @@ function startExtensionBridge({ app, getMainWindow, getIsUnlocked, onActivity })
         });
         reply({ id: msg.id, ...result });
       } else if (msg.type === 'copy-secure') {
-        const allowedFields = new Set(['username', 'password', 'cardNumber', 'cardCvv', 'secureNote']);
+        const allowedFields = new Set(['username', 'password', 'totp', 'cardNumber', 'cardCvv', 'secureNote']);
         const result = await relayToRenderer(getMainWindow, 'ext-copy-secure-request', {
           entryId: String(msg.entryId || '').slice(0, 128),
           domain: String(msg.domain || '').slice(0, 253),
@@ -639,6 +639,41 @@ function startExtensionBridge({ app, getMainWindow, getIsUnlocked, onActivity })
           domain: String(msg.domain || '').slice(0, 253)
         });
         reply({ id: msg.id, ...result });
+      } else if (msg.type === 'passkey-create') {
+        if (!checkRateLimit('passkey-create', 10, 60000)) {
+          return reply({ id: msg.id, error: 'rate-limited', fallback: true });
+        }
+        const result = await relayToRenderer(getMainWindow, 'ext-passkey-create-request', {
+          origin: String(msg.origin || '').slice(0, 256),
+          hostname: String(msg.hostname || '').slice(0, 253),
+          rpId: String(msg.rpId || '').slice(0, 253),
+          rpName: String(msg.rpName || '').slice(0, 128),
+          userIdB64u: String(msg.userIdB64u || '').slice(0, 256),
+          userName: String(msg.userName || '').slice(0, 256),
+          userDisplayName: String(msg.userDisplayName || '').slice(0, 256),
+          challengeB64u: String(msg.challengeB64u || '').slice(0, 512),
+          pubKeyCredParams: Array.isArray(msg.pubKeyCredParams)
+            ? msg.pubKeyCredParams.map((n) => Number(n)).filter((n) => Number.isInteger(n)).slice(0, 16)
+            : [],
+          excludeCredentials: Array.isArray(msg.excludeCredentials)
+            ? msg.excludeCredentials.filter((x) => typeof x === 'string' && /^[A-Za-z0-9_-]{1,512}$/.test(x)).slice(0, 32)
+            : []
+        });
+        reply({ id: msg.id, ...(result && typeof result === 'object' ? result : { fallback: true }) });
+      } else if (msg.type === 'passkey-get') {
+        if (!checkRateLimit('passkey-get', 30, 60000)) {
+          return reply({ id: msg.id, error: 'rate-limited', fallback: true });
+        }
+        const result = await relayToRenderer(getMainWindow, 'ext-passkey-get-request', {
+          origin: String(msg.origin || '').slice(0, 256),
+          hostname: String(msg.hostname || '').slice(0, 253),
+          rpId: String(msg.rpId || '').slice(0, 253),
+          challengeB64u: String(msg.challengeB64u || '').slice(0, 512),
+          allowCredentials: Array.isArray(msg.allowCredentials)
+            ? msg.allowCredentials.filter((x) => typeof x === 'string' && /^[A-Za-z0-9_-]{1,512}$/.test(x)).slice(0, 32)
+            : []
+        });
+        reply({ id: msg.id, ...(result && typeof result === 'object' ? result : { fallback: true }) });
       } else {
         reply({ id: msg.id, error: 'unknown-type' });
       }

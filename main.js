@@ -4,8 +4,16 @@ const { app, BrowserWindow, ipcMain, dialog, clipboard, powerMonitor, shell, Tra
 const path   = require('path');
 const fs     = require('fs');
 const crypto = require('crypto');
+const { pathToFileURL } = require('url');
 const syncV2 = require('./sync-v2.js'); // Phase 4 orchestration
 const syncLan = require('./sync-lan.js'); // Hybrid LAN Sync
+const releaseSignature = require('./services/releaseSignature.js');
+const kdbxService = require('./services/importers/kdbxService.js');
+const secureMemory = require('./services/secureMemory.js');
+const sshKeyEngine = require('./services/sshKeyEngine.js');
+const { createSshAgentServer } = require('./main/sshAgent.js');
+const passkeyEngine = require('./services/passkeyEngine.js');
+const passkeyApprovalStore = passkeyEngine.createPasskeyApprovalStore({ ttlMs: 15000, maxPending: 16 });
 
 if (app.isPackaged) {
   console.log = () => {};
@@ -36,14 +44,13 @@ let sodium = null;
 try { sodium = require('sodium-native'); } catch { sodium = null; }
 
 function secureBuffer(buf) {
-  if (sodium && buf && Buffer.isBuffer(buf)) {
-    try { sodium.sodium_mlock(buf); } catch (e) { /* ignore */ }
-  }
+  return secureMemory.lockBuffer(buf);
 }
 function unsecureBuffer(buf) {
-  if (sodium && buf && Buffer.isBuffer(buf)) {
-    try { sodium.sodium_munlock(buf); } catch (e) { /* ignore */ }
-  }
+  return secureMemory.unlockBuffer(buf);
+}
+function zeroBuffer(buf) {
+  secureMemory.zeroBuffer(buf);
 }
 // --------------------------------------
 
@@ -59,6 +66,31 @@ let isQuitting = false;
 
 // ── Pencereler ────────────────────────────────────────────────────
 const RENDERER_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src https://api.github.com https://api.pwnedpasswords.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none';";
+const TRUSTED_RENDERER_URL = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
+
+function assertTrustedIpcSender(event) {
+  if (event == null) return;
+  if (event.senderFrame === null) {
+    throw new Error('Unauthorized IPC sender');
+  }
+  let rawUrl = null;
+  if (event.senderFrame && typeof event.senderFrame.url === 'string') {
+    rawUrl = event.senderFrame.url;
+  } else if (event.sender && typeof event.sender.getURL === 'function') {
+    rawUrl = event.sender.getURL();
+  } else if (event.senderFrame !== undefined) {
+    throw new Error('Unauthorized IPC sender');
+  } else {
+    return;
+  }
+  const cleanUrl = String(rawUrl).split('#')[0].split('?')[0];
+  const matches = process.platform === 'win32'
+    ? cleanUrl.toLowerCase() === TRUSTED_RENDERER_URL.toLowerCase()
+    : cleanUrl === TRUSTED_RENDERER_URL;
+  if (!matches) {
+    throw new Error('Unauthorized IPC sender');
+  }
+}
 
 function ensurePrivateUserDataDir(dirPath) {
   if (!dirPath || typeof dirPath !== 'string') return;
@@ -201,11 +233,17 @@ app.whenReady().then(() => {
 
   // ── Hybrid LAN Sync initialization ────────────────────────────────────────
   initLanSync(app.getPath('userData'));
+
+  // ── SSH Agent initialization ────────────────────────────────────────────
+  initSshAgent();
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin' && isQuitting) app.quit(); });
 app.on('before-quit', () => {
   isQuitting = true;
   stopExtensionBridge();
+  if (sshAgentServer) {
+    try { sshAgentServer.stop(); } catch {}
+  }
   if (_ephemeralLanServer) {
     try { _ephemeralLanServer.stop('quitting'); } catch {}
   }
@@ -232,6 +270,7 @@ function createTray() {
 }
 
 let isUnlocked = false;
+let _pendingKdbxImportPath = null;
 
 // ── ADV-01: Authoritative Vault Snapshot Binding ─────────────────────────────
 // Cryptographic binding tracking the active authoritative vault snapshot.
@@ -296,6 +335,11 @@ function clearManagedClipboard({ notifyIfInactive = false } = {}) {
 function triggerForceLock(reason) {
   powerMonitorManager.stopIdleWatcher();
   isUnlocked = false;
+  _pendingKdbxImportPath = null;
+  passkeyApprovalStore.clear();
+  if (sshAgentServer) {
+    try { sshAgentServer.wipeKeys(); } catch {}
+  }
   clearAuthoritativeVaultSession();
   clearManagedClipboard({ notifyIfInactive: false });
   if (_ephemeralLanServer) {
@@ -312,7 +356,8 @@ function triggerForceLock(reason) {
 // Renderer, lock() olduğunda bu state'i main process'e bildirir.
 // CRYPTO-02: Renderer asla yetkisiz şekilde isUnlocked = true yapamaz;
 // kilit açma yalnızca main process'te on-disk DATA_FILE şifre çözümü veya ilk kasa kurulumuyla gerçekleşir.
-ipcMain.handle('set-unlock-state', (_, unlocked) => {
+ipcMain.handle('set-unlock-state', (event, unlocked) => {
+  assertTrustedIpcSender(event);
   if (unlocked) {
     if (isUnlocked) {
       powerMonitorManager.startIdleWatcher();
@@ -320,6 +365,11 @@ ipcMain.handle('set-unlock-state', (_, unlocked) => {
     return isUnlocked;
   }
   isUnlocked = false;
+  _pendingKdbxImportPath = null;
+  passkeyApprovalStore.clear();
+  if (sshAgentServer) {
+    try { sshAgentServer.wipeKeys(); } catch {}
+  }
   clearAuthoritativeVaultSession();
   clearManagedClipboard({ notifyIfInactive: true });
 
@@ -743,7 +793,8 @@ ipcMain.handle('check-touchid-available', () => {
   }
 });
 
-ipcMain.handle('touchid-unlock', async () => {
+ipcMain.handle('touchid-unlock', async (event) => {
+  assertTrustedIpcSender(event);
   if (process.platform !== 'darwin') return null;
   try {
     // 1. Önce biyometrik doğrula — başarısızsa anahtar asla okunmaz
@@ -759,7 +810,8 @@ ipcMain.handle('touchid-unlock', async () => {
   }
 });
 
-ipcMain.handle('save-touchid-key', (_, key) => {
+ipcMain.handle('save-touchid-key', (event, key) => {
+  assertTrustedIpcSender(event);
   if (!isUnlocked) {
     throw new Error('Vault is locked');
   }
@@ -778,7 +830,8 @@ ipcMain.handle('save-touchid-key', (_, key) => {
   }
 });
 
-ipcMain.handle('clear-touchid-key', () => {
+ipcMain.handle('clear-touchid-key', (event) => {
+  assertTrustedIpcSender(event);
   try {
     const p = path.join(app.getPath('userData'), 'fuin.touchid.enc');
     if (fs.existsSync(p)) fs.unlinkSync(p);
@@ -816,7 +869,7 @@ async function deriveVaultKey(passwordStr, vaultSalt, bindHardware = false) {
 
   if (!argon2) {
     unsecureBuffer(pwBuf);
-    pwBuf.fill(0);
+    zeroBuffer(pwBuf);
     throw new Error('CRITICAL: Argon2 native module is unavailable; refusing insecure KDF downgrade.');
   }
 
@@ -828,16 +881,16 @@ async function deriveVaultKey(passwordStr, vaultSalt, bindHardware = false) {
     });
     key = Buffer.from(raw);
     secureBuffer(key);
-    raw.fill(0);
+    zeroBuffer(raw);
   } catch (err) {
     unsecureBuffer(pwBuf);
-    pwBuf.fill(0);
+    zeroBuffer(pwBuf);
     throw new Error(`Argon2id key derivation failed: ${err.message}`);
   }
 
   unsecureBuffer(pwBuf);
-  pwBuf.fill(0);
-  return key; // caller'ın fill(0) ve unsecureBuffer sorumluluğu
+  zeroBuffer(pwBuf);
+  return key; // caller'ın zeroBuffer ve unsecureBuffer sorumluluğu
 }
 
 // AES-256-GCM şifreleme — vaultKey ile
@@ -864,10 +917,12 @@ async function encryptData(plaintext, passwordStr) {
   } finally {
     if (vaultKey) {
       unsecureBuffer(vaultKey);
+      zeroBuffer(vaultKey);
       vaultKey.fill(0);
     }
     if (jsonBuf) {
       unsecureBuffer(jsonBuf);
+      zeroBuffer(jsonBuf);
       jsonBuf.fill(0);
     }
   }
@@ -982,12 +1037,12 @@ async function decryptData(b64Str, passwordStr) {
       let dec2 = decipher.final();
       
       unsecureBuffer(vaultKey);
-      vaultKey.fill(0);
+      zeroBuffer(vaultKey);
       
       secureBuffer(dec1); secureBuffer(dec2);
       const jsonStr = Buffer.concat([dec1, dec2]).toString('utf8');
       unsecureBuffer(dec1); unsecureBuffer(dec2);
-      dec1.fill(0); dec2.fill(0);
+      zeroBuffer(dec1); zeroBuffer(dec2);
       
       const matchedOnDiskVault = isOnDiskVaultCiphertext(b64Str);
       const parsedVault = JSON.parse(jsonStr);
@@ -1001,7 +1056,7 @@ async function decryptData(b64Str, passwordStr) {
       }
       return parsedVault;
     } catch (e) {
-      if (vaultKey) { unsecureBuffer(vaultKey); vaultKey.fill(0); }
+      if (vaultKey) { unsecureBuffer(vaultKey); zeroBuffer(vaultKey); }
       
       // FIX-04 Pass 2: Backward compatibility for existing hardware-bound vaults
       if (machineId) {
@@ -1013,12 +1068,12 @@ async function decryptData(b64Str, passwordStr) {
           let dec2 = decipher.final();
           
           unsecureBuffer(vaultKey);
-          vaultKey.fill(0);
+          zeroBuffer(vaultKey);
           
           secureBuffer(dec1); secureBuffer(dec2);
           const jsonStr = Buffer.concat([dec1, dec2]).toString('utf8');
           unsecureBuffer(dec1); unsecureBuffer(dec2);
-          dec1.fill(0); dec2.fill(0);
+          zeroBuffer(dec1); zeroBuffer(dec2);
           
           const matchedOnDiskVault = isOnDiskVaultCiphertext(b64Str);
           console.log('[decryptData] Decrypted with legacy hardware-bound key (ready for portable re-encryption)');
@@ -1059,6 +1114,7 @@ function safeCompare(a, b) {
 }
 
 ipcMain.on('open-url', (e, url) => {
+  assertTrustedIpcSender(e);
   // Güvenlik: URL'yi doğrula — yalnızca https:// ve http:// kabul et
   try {
     const parsed = new URL(url);
@@ -1071,8 +1127,14 @@ ipcMain.on('open-url', (e, url) => {
 });
 
 // ── IPC: Temel crypto ─────────────────────────────────────────────
-ipcMain.handle('encrypt',      async (_, { data, password }) => encryptData(data, password));
-ipcMain.handle('decrypt',      async (_, { b64, password })  => decryptData(b64, password));
+ipcMain.handle('encrypt',      async (event, { data, password }) => {
+  assertTrustedIpcSender(event);
+  return encryptData(data, password);
+});
+ipcMain.handle('decrypt',      async (event, { b64, password })  => {
+  assertTrustedIpcSender(event);
+  return decryptData(b64, password);
+});
 
 // Standalone backup decryption (supports Desktop 128MB & Mobile 64MB Argon2id profiles without altering vault unlock KDF)
 async function decryptBackupPacket(b64Str, passwordStr, kdfTag) {
@@ -1134,14 +1196,15 @@ async function decryptBackupPacket(b64Str, passwordStr, kdfTag) {
     return JSON.parse(jsonStr);
   } finally {
     unsecureBuffer(pwBuf);
-    pwBuf.fill(0);
-    if (key) { unsecureBuffer(key); key.fill(0); }
-    if (dec1) { unsecureBuffer(dec1); dec1.fill(0); }
-    if (dec2) { unsecureBuffer(dec2); dec2.fill(0); }
+    zeroBuffer(pwBuf);
+    if (key) { unsecureBuffer(key); zeroBuffer(key); }
+    if (dec1) { unsecureBuffer(dec1); zeroBuffer(dec1); }
+    if (dec2) { unsecureBuffer(dec2); zeroBuffer(dec2); }
   }
 }
 
-ipcMain.handle('decrypt-backup', async (_, { b64, password, kdf } = {}) => {
+ipcMain.handle('decrypt-backup', async (event, { b64, password, kdf } = {}) => {
+  assertTrustedIpcSender(event);
   return runSerializedDecrypt(async () => {
     if (!isUnlocked) {
       throw new Error('Vault is locked');
@@ -1189,6 +1252,10 @@ ipcMain.handle('crypto-info', () => ({
   syncKdf:     argon2 ? 'Argon2id V2 (64MB, t=3, p=4) — XChaCha20-Poly1305' : null,
   syncV2Ready: !!argon2, // Argon2 yoksa Sync V2 başlatılamaz
   argon2Warning: !argon2, // Renderer'da uyarı göstermek için
+  guardedMemory: secureMemory.hasNativeGuard,
+  postQuantumNative: releaseSignature.supportsNativeMlDsa65(),
+  releaseSigMode: 'Ed25519 + ML-DSA-65',
+  releaseSigEnforced: releaseSignature.isReleaseSignatureEnforced(),
 }));
 
 ipcMain.handle('get-app-version', () => app.getVersion());
@@ -1213,6 +1280,7 @@ ipcMain.handle('get-app-version', () => app.getVersion());
 //   Only syncPassword feeds the Sync Key derivation (INV-01).
 //
 ipcMain.handle('open-sync-window', async (event, { syncPassword, entries }) => {
+  assertTrustedIpcSender(event);
   const sendToWindow = (channel, data) => {
     try { event?.sender?.send(channel, data); } catch {}
     try {
@@ -1381,7 +1449,8 @@ ipcMain.handle('lan-set-sync-mode', (_, mode) => {
   return targetMode;
 });
 
-ipcMain.handle('lan-generate-pairing-qr', (_, opts) => {
+ipcMain.handle('lan-generate-pairing-qr', (event, opts) => {
+  assertTrustedIpcSender(event);
   if (!isUnlocked) {
     throw new Error('SYNC_LAN: Vault is locked');
   }
@@ -1403,7 +1472,8 @@ ipcMain.handle('lan-get-paired-devices', () => {
   return pm.getPairedDevices();
 });
 
-ipcMain.handle('lan-revoke-paired-device', (_, deviceId) => {
+ipcMain.handle('lan-revoke-paired-device', (event, deviceId) => {
+  assertTrustedIpcSender(event);
   if (!isUnlocked) {
     throw new Error('Vault is locked');
   }
@@ -1412,6 +1482,7 @@ ipcMain.handle('lan-revoke-paired-device', (_, deviceId) => {
 });
 
 ipcMain.handle('lan-start-sync', async (event, { entries }) => {
+  assertTrustedIpcSender(event);
   if (!isUnlocked) {
     throw new Error('SYNC_LAN: Vault is locked');
   }
@@ -1447,7 +1518,8 @@ ipcMain.handle('lan-status', () => {
 let clipboardTimer = null;
 let lastCopiedHash = null;
 
-ipcMain.handle('copy-secure', (_, text, durationMs = 30000) => {
+ipcMain.handle('copy-secure', (event, text, durationMs = 30000) => {
+  assertTrustedIpcSender(event);
   const str = String(text || '');
   clipboard.writeText(str);
   lastCopiedHash = crypto.createHash('sha256').update(str).digest('hex');
@@ -1658,7 +1730,8 @@ ipcMain.handle('load-data', () => {
   }
   return fs.readFileSync(DATA_FILE, 'utf8');
 });
-ipcMain.handle('save-data', (_, enc) => { 
+ipcMain.handle('save-data', (event, enc) => { 
+  assertTrustedIpcSender(event);
   if (!isUnlocked && fs.existsSync(DATA_FILE)) {
     throw new Error('Vault is locked');
   }
@@ -1676,7 +1749,8 @@ ipcMain.handle('save-data', (_, enc) => {
 ipcMain.handle('data-exists', () => fs.existsSync(DATA_FILE));
 
 // ── IPC: Recovery ─────────────────────────────────────────────────
-ipcMain.handle('save-recovery-pair', (_, payload, maybeMasterEnc) => {
+ipcMain.handle('save-recovery-pair', (event, payload, maybeMasterEnc) => {
+  assertTrustedIpcSender(event);
   if (!isUnlocked && fs.existsSync(DATA_FILE)) {
     throw new Error('Vault is locked');
   }
@@ -1692,7 +1766,8 @@ ipcMain.handle('save-recovery-pair', (_, payload, maybeMasterEnc) => {
 });
 // DEPRECATED (IPC-IPC-01): Standalone recovery/master handlers are deprecated and removed
 // from preload.js to prevent split-write desynchronization. Retained strictly for test harness compatibility.
-ipcMain.handle('save-recovery', (_, d) => { 
+ipcMain.handle('save-recovery', (event, d) => { 
+  assertTrustedIpcSender(event);
   if (!isUnlocked && fs.existsSync(DATA_FILE)) {
     throw new Error('Vault is locked');
   }
@@ -1718,7 +1793,8 @@ ipcMain.handle('get-recovery-status', () => getRecoveryStatus());
 // from preload.js to prevent split-write desynchronization. Retained strictly for test harness compatibility.
 // master.enc — şifre değiştirmek için vault'u yeniden şifrelemede kullanılır
 // localStorage yerine bu dosya kullanılır; renderer erişemez, yalnızca IPC üzerinden
-ipcMain.handle('save-master-enc', (_, d) => { 
+ipcMain.handle('save-master-enc', (event, d) => { 
+  assertTrustedIpcSender(event);
   if (!isUnlocked && fs.existsSync(DATA_FILE)) {
     throw new Error('Vault is locked');
   }
@@ -1738,8 +1814,33 @@ ipcMain.handle('load-master-enc', () => {
 });
 
 // ── IPC: Tam sıfırlama ────────────────────────────────────────────
-ipcMain.handle('full-reset', () => {
+ipcMain.handle('full-reset', async (event) => {
+  assertTrustedIpcSender(event);
+  if (dialog && typeof dialog.showMessageBox === 'function') {
+    const lang = (typeof trayManager !== 'undefined' && trayManager && typeof trayManager.getLanguage === 'function')
+      ? trayManager.getLanguage()
+      : 'tr';
+    const isEn = lang === 'en';
+    const res = await dialog.showMessageBox(mainWindow || undefined, {
+      type: 'warning',
+      buttons: isEn ? ['Cancel', 'Erase All Data'] : ['Vazgeç', 'Tüm Verileri Sil'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      title: isEn ? 'Confirm Vault Reset' : 'Kasa Sıfırlama Onayı',
+      message: isEn
+        ? 'All passwords, recovery keys, and local backups will be permanently erased.'
+        : 'Tüm parolalar, kurtarma anahtarları ve yerel yedekler kalıcı olarak silinecek.',
+      detail: isEn
+        ? 'This action cannot be undone. Proceed only if you intend to wipe Fuin.'
+        : 'Bu işlem geri alınamaz. Yalnızca Fuin verilerini tamamen sıfırlamak istiyorsanız devam edin.',
+    });
+    if (!res || res.response !== 1) {
+      return false;
+    }
+  }
   isUnlocked = false;
+  passkeyApprovalStore.clear();
   powerMonitorManager.stopIdleWatcher();
   syncV2.cancelSyncSession();
   clearAuthoritativeVaultSession();
@@ -1831,7 +1932,8 @@ ipcMain.handle('get-backup-list', () => {
   return listVaultBackups();
 });
 
-ipcMain.handle('create-manual-backup', () => {
+ipcMain.handle('create-manual-backup', (event) => {
+  assertTrustedIpcSender(event);
   if (!isUnlocked) {
     return { ok: false, error: 'vault-locked' };
   }
@@ -1845,7 +1947,8 @@ ipcMain.handle('create-manual-backup', () => {
   };
 });
 
-ipcMain.handle('restore-backup-snapshot', (_, payload) => {
+ipcMain.handle('restore-backup-snapshot', (event, payload) => {
+  assertTrustedIpcSender(event);
   const filename = payload && typeof payload === 'object' ? payload.filename : payload;
   if (!filename || typeof filename !== 'string') {
     return { ok: false, error: 'invalid-filename' };
@@ -1895,7 +1998,8 @@ ipcMain.handle('restore-backup-snapshot', (_, payload) => {
 });
 
 // ── IPC: Dosya dialogları ─────────────────────────────────────────
-ipcMain.handle('export-file', async (_, { content, defaultName, filters }) => {
+ipcMain.handle('export-file', async (event, { content, defaultName, filters }) => {
+  assertTrustedIpcSender(event);
   if (typeof content !== 'string' || content.length > 100 * 1024 * 1024) return false;
   const { filePath } = await dialog.showSaveDialog(mainWindow, { defaultPath: defaultName, filters });
   if (filePath) {
@@ -1947,7 +2051,8 @@ function decodeImportedTextBuffer(buf) {
   return utf8Str;
 }
 
-ipcMain.handle('import-file', async (_, { filters }) => {
+ipcMain.handle('import-file', async (event, { filters }) => {
+  assertTrustedIpcSender(event);
   const { filePaths } = await dialog.showOpenDialog(mainWindow, { filters, properties: ['openFile'] });
   if (filePaths?.[0]) {
     try {
@@ -1962,8 +2067,460 @@ ipcMain.handle('import-file', async (_, { filters }) => {
   return null;
 });
 
+// ── IPC: Çift Yönlü KDBX 4.0 (KeePass) İçe / Dışa Aktarım ──────────
+ipcMain.handle('kdbx-select-import-file', async (event) => {
+  assertTrustedIpcSender(event);
+  if (!isUnlocked) throw new Error('Vault is locked');
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    filters: [{ name: 'KeePass Database (.kdbx)', extensions: ['kdbx'] }],
+    properties: ['openFile'],
+  });
+  if (canceled || !filePaths?.[0]) {
+    return { ok: false, canceled: true };
+  }
+  try {
+    const selectedPath = filePaths[0];
+    const stat = fs.lstatSync(selectedPath);
+    if (!stat.isFile() || stat.isSymbolicLink()) {
+      return { ok: false, error: 'invalid-file' };
+    }
+    if (stat.size > 50 * 1024 * 1024) {
+      return { ok: false, error: 'file-too-large' };
+    }
+    _pendingKdbxImportPath = selectedPath;
+    return { ok: true, fileName: path.basename(selectedPath) };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'read-failed' };
+  }
+});
+
+ipcMain.handle('kdbx-decrypt-selected', async (event, { password } = {}) => {
+  assertTrustedIpcSender(event);
+  if (!isUnlocked) throw new Error('Vault is locked');
+  if (!_pendingKdbxImportPath) {
+    return { ok: false, error: 'no-pending-file' };
+  }
+  if (typeof password !== 'string' || password.length === 0 || password.length > 1024) {
+    return { ok: false, error: 'invalid-password' };
+  }
+  try {
+    const stat = fs.lstatSync(_pendingKdbxImportPath);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 50 * 1024 * 1024) {
+      _pendingKdbxImportPath = null;
+      return { ok: false, error: 'invalid-file' };
+    }
+    const buf = fs.readFileSync(_pendingKdbxImportPath);
+    const res = await kdbxService.importKdbxBuffer(buf, password);
+    _pendingKdbxImportPath = null;
+    return { ok: true, format: 'kdbx', entries: res.entries, count: res.count, skippedCount: res.skippedCount };
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    const code = /Unsupported KDBX version/i.test(msg) ? 'unsupported-version' : 'decrypt-failed';
+    return { ok: false, error: code, message: msg };
+  }
+});
+
+ipcMain.handle('kdbx-clear-pending-import', (event) => {
+  assertTrustedIpcSender(event);
+  _pendingKdbxImportPath = null;
+  return true;
+});
+
+// ── IPC: SSH Anahtarları & Yerel SSH Agent ────────────────────────
+let sshAgentServer = null;
+
+function getSshAgentConfigPath() {
+  return path.join(app.getPath('userData'), 'fuin.ssh-agent.json');
+}
+
+function loadSshAgentConfig() {
+  const defaults = { enabled: false, requireApproval: true };
+  try {
+    const p = getSshAgentConfigPath();
+    if (!fs.existsSync(p)) return defaults;
+    const st = fs.lstatSync(p);
+    if (st.isSymbolicLink() || !st.isFile()) return defaults;
+    const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return {
+      enabled: Boolean(parsed && parsed.enabled),
+      requireApproval: parsed && typeof parsed.requireApproval === 'boolean' ? parsed.requireApproval : true,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveSshAgentConfig(cfg) {
+  const clean = {
+    enabled: Boolean(cfg && cfg.enabled),
+    requireApproval: cfg && typeof cfg.requireApproval === 'boolean' ? cfg.requireApproval : true,
+  };
+  writeAtomicSync(getSshAgentConfigPath(), JSON.stringify(clean, null, 2), { encoding: 'utf8', mode: 0o600 });
+  return clean;
+}
+
+function sanitizePromptText(val, maxLen = 128) {
+  return String(val || '')
+    .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function initSshAgent() {
+  if (sshAgentServer) return sshAgentServer;
+  sshAgentServer = createSshAgentServer({
+    getIsUnlocked: () => isUnlocked,
+    onActivity: () => powerMonitorManager.recordActivity(),
+    onSignApproval: async ({ title, fingerprint }) => {
+      const cfg = loadSshAgentConfig();
+      if (!cfg.requireApproval) return true;
+      const safeTitle = sanitizePromptText(title || 'SSH Key', 80);
+      const safeFp = sanitizePromptText(fingerprint || '', 80);
+      if (
+        process.platform === 'darwin' &&
+        systemPreferences &&
+        typeof systemPreferences.canPromptTouchID === 'function' &&
+        systemPreferences.canPromptTouchID()
+      ) {
+        try {
+          await systemPreferences.promptTouchID(`SSH imza onayı: ${safeTitle} (${safeFp})`);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      if (!mainWindow || mainWindow.isDestroyed()) return false;
+      const res = await dialog.showMessageBox(mainWindow, {
+        type: 'question',
+        buttons: ['Reddet', 'İmzala'],
+        defaultId: 1,
+        cancelId: 0,
+        noLink: true,
+        title: 'Fuin SSH Agent',
+        message: `"${safeTitle}" SSH anahtarı ile imza isteği`,
+        detail: `Parmak izi: ${safeFp}`,
+      });
+      return res.response === 1;
+    },
+  });
+  const cfg = loadSshAgentConfig();
+  if (cfg.enabled) {
+    sshAgentServer.start().catch(() => {});
+  }
+  return sshAgentServer;
+}
+
+ipcMain.handle('ssh-generate-key', (event, { algorithm, comment } = {}) => {
+  assertTrustedIpcSender(event);
+  if (!isUnlocked) throw new Error('Vault is locked');
+  const res = sshKeyEngine.generateSshKeyPair(algorithm || 'ed25519', comment || 'fuin');
+  return {
+    algorithm: res.algorithm,
+    keyType: res.keyType,
+    privateKeyPem: res.privateKeyPem,
+    authorizedKey: res.authorizedKey,
+    fingerprint: res.fingerprint,
+  };
+});
+
+ipcMain.handle('ssh-parse-private-key', (event, { privateKeyPem, comment } = {}) => {
+  assertTrustedIpcSender(event);
+  if (!isUnlocked) throw new Error('Vault is locked');
+  const res = sshKeyEngine.parsePrivateKey(privateKeyPem, comment || 'fuin');
+  return {
+    algorithm: res.algorithm,
+    keyType: res.keyType,
+    privateKeyPem: res.privateKeyPem,
+    authorizedKey: res.authorizedKey,
+    fingerprint: res.fingerprint,
+  };
+});
+
+ipcMain.handle('ssh-agent-get-status', (event) => {
+  assertTrustedIpcSender(event);
+  const cfg = loadSshAgentConfig();
+  const agent = initSshAgent();
+  return {
+    ...cfg,
+    ...agent.getStatus(),
+  };
+});
+
+ipcMain.handle('ssh-agent-set-config', async (event, nextCfg = {}) => {
+  assertTrustedIpcSender(event);
+  if (!isUnlocked) throw new Error('Vault is locked');
+  const cur = loadSshAgentConfig();
+  const updated = saveSshAgentConfig({
+    enabled: typeof nextCfg.enabled === 'boolean' ? nextCfg.enabled : cur.enabled,
+    requireApproval: typeof nextCfg.requireApproval === 'boolean' ? nextCfg.requireApproval : cur.requireApproval,
+  });
+  const agent = initSshAgent();
+  if (updated.enabled) {
+    await agent.start();
+  } else {
+    await agent.stop();
+  }
+  return {
+    ...updated,
+    ...agent.getStatus(),
+  };
+});
+
+ipcMain.handle('ssh-agent-sync-keys', (event, { keys } = {}) => {
+  assertTrustedIpcSender(event);
+  const agent = initSshAgent();
+  if (!isUnlocked) {
+    agent.wipeKeys();
+    return { synced: 0 };
+  }
+  const count = agent.syncKeys(Array.isArray(keys) ? keys : []);
+  return { synced: count };
+});
+
+// ── IPC: Passkeys (WebAuthn / FIDO2) ──────────────────────────────
+let _passkeyApprovalInFlight = false;
+
+function isTouchIdPromptAvailable() {
+  return Boolean(
+    process.platform === 'darwin' &&
+    systemPreferences &&
+    typeof systemPreferences.canPromptTouchID === 'function' &&
+    systemPreferences.canPromptTouchID()
+  );
+}
+
+async function promptPasskeyApproval(mode, { rpId, origin, userName } = {}) {
+  const safeRp = sanitizePromptText(rpId, 128);
+  const safeOrigin = sanitizePromptText(origin, 160);
+  const safeUser = sanitizePromptText(userName, 128);
+  const lang = (typeof trayManager !== 'undefined' && trayManager && typeof trayManager.getLanguage === 'function')
+    ? trayManager.getLanguage()
+    : 'tr';
+  const isEn = lang === 'en';
+  const actionText = mode === 'create'
+    ? (isEn
+      ? `Create Passkey (${safeRp}${safeUser ? ' — ' + safeUser : ''})`
+      : `Passkey oluştur (${safeRp}${safeUser ? ' — ' + safeUser : ''})`)
+    : (isEn
+      ? `Sign in with Passkey (${safeRp}${safeUser ? ' — ' + safeUser : ''})`
+      : `Passkey ile giriş yap (${safeRp}${safeUser ? ' — ' + safeUser : ''})`);
+  const fallbackNote = isEn
+    ? 'Select "Hand off to Browser" to use your device or hardware security key instead.'
+    : 'İsterseniz "Tarayıcıya Devret" seçerek cihazın veya donanım anahtarının yerleşik Passkey akışını kullanabilirsiniz.';
+  const originDetail = safeOrigin && safeOrigin !== `https://${safeRp}`
+    ? `${isEn ? 'Origin' : 'Kaynak'}: ${safeOrigin}\n\n${fallbackNote}`
+    : fallbackNote;
+
+  if (isTouchIdPromptAvailable()) {
+    try {
+      await systemPreferences.promptTouchID(actionText);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  const res = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    buttons: isEn
+      ? ['Hand off to Browser', mode === 'create' ? 'Create Passkey' : 'Sign In']
+      : ['Tarayıcıya Devret', mode === 'create' ? 'Passkey Oluştur' : 'Giriş Yap'],
+    defaultId: 1,
+    cancelId: 0,
+    noLink: true,
+    title: 'Fuin Passkey',
+    message: actionText,
+    detail: originDetail,
+  });
+  return res.response === 1;
+}
+
+async function promptPasskeyAccountChoice({ rpId, origin, candidates } = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  const shown = candidates.slice(0, 6);
+  const safeRp = sanitizePromptText(rpId, 128);
+  const safeOrigin = sanitizePromptText(origin, 160);
+  const lang = (typeof trayManager !== 'undefined' && trayManager && typeof trayManager.getLanguage === 'function')
+    ? trayManager.getLanguage()
+    : 'tr';
+  const isEn = lang === 'en';
+  const labels = shown.map((c, idx) => {
+    const u = sanitizePromptText(c && c.userName, 64);
+    const r = sanitizePromptText(c && c.rpName, 48);
+    if (u) return u;
+    if (r && r.toLowerCase() !== safeRp.toLowerCase()) return r;
+    return `Passkey #${idx + 1}`;
+  });
+  const cancelLabel = isEn ? 'Hand off to Browser' : 'Tarayıcıya Devret';
+  const buttons = [...labels, cancelLabel];
+  const cancelId = buttons.length - 1;
+  const detailLines = [];
+  if (safeOrigin && safeOrigin !== `https://${safeRp}`) {
+    detailLines.push(`${isEn ? 'Origin' : 'Kaynak'}: ${safeOrigin}`);
+  }
+  detailLines.push(
+    isEn
+      ? 'Choose which Passkey account to sign in with. Private keys remain encrypted until you approve.'
+      : 'Giriş yapmak istediğiniz Passkey hesabını seçin. Özel anahtarlar siz onaylayana kadar şifreli kalır.'
+  );
+  const res = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    buttons,
+    defaultId: 0,
+    cancelId,
+    noLink: true,
+    title: 'Fuin Passkey',
+    message: isEn ? `Choose Passkey for ${safeRp}` : `${safeRp} için Passkey seçin`,
+    detail: detailLines.join('\n\n'),
+  });
+  if (!res || res.response < 0 || res.response >= shown.length) {
+    return null;
+  }
+  return shown[res.response];
+}
+
+ipcMain.handle('passkey-create-crypto', async (event, req = {}) => {
+  assertTrustedIpcSender(event);
+  if (!isUnlocked) return { ok: false, fallback: true, error: 'locked' };
+  if (_passkeyApprovalInFlight) return { ok: false, fallback: true, error: 'busy' };
+  _passkeyApprovalInFlight = true;
+  try {
+    const validated = passkeyEngine.resolveAndValidateRpId(req.rpId, req.origin);
+    passkeyEngine.selectSupportedAlg(req.pubKeyCredParams);
+    const approved = await promptPasskeyApproval('create', {
+      rpId: validated.rpId,
+      origin: validated.origin,
+      userName: req.userName || req.userDisplayName || '',
+    });
+    if (!approved) return { ok: false, fallback: true, error: 'user-declined' };
+    const created = passkeyEngine.createPasskeyCredential(req);
+    return { ok: true, ...created };
+  } catch (err) {
+    return { ok: false, fallback: true, error: err && err.message ? err.message : 'create-failed' };
+  } finally {
+    _passkeyApprovalInFlight = false;
+  }
+});
+
+// Pre-decryption Passkey account selection + OS approval (private keys stay encrypted in renderer until approved)
+ipcMain.handle('passkey-approve-get', async (event, req = {}) => {
+  assertTrustedIpcSender(event);
+  if (!isUnlocked) return { ok: false, fallback: true, error: 'locked' };
+  if (_passkeyApprovalInFlight) return { ok: false, fallback: true, error: 'busy' };
+  _passkeyApprovalInFlight = true;
+  try {
+    const validated = passkeyEngine.resolveAndValidateRpId(req && req.rpId, req && req.origin);
+    const rawCandidates = Array.isArray(req && req.candidates) ? req.candidates : [];
+    const candidates = rawCandidates
+      .filter((c) => c && typeof c.id === 'string' && c.id && typeof c.credentialId === 'string' && c.credentialId)
+      .slice(0, 16);
+    if (candidates.length === 0) {
+      return { ok: false, fallback: true, error: 'no-matching-passkey' };
+    }
+
+    let chosen = candidates[0];
+    if (candidates.length > 1) {
+      chosen = await promptPasskeyAccountChoice({
+        rpId: validated.rpId,
+        origin: validated.origin,
+        candidates,
+      });
+      if (!chosen) return { ok: false, fallback: true, error: 'user-declined' };
+      // On macOS with Touch ID, also require biometric UV after choosing the account
+      if (isTouchIdPromptAvailable()) {
+        const uvOk = await promptPasskeyApproval('get', {
+          rpId: validated.rpId,
+          origin: validated.origin,
+          userName: chosen.userName || chosen.rpName || '',
+        });
+        if (!uvOk) return { ok: false, fallback: true, error: 'user-declined' };
+      }
+    } else {
+      const approved = await promptPasskeyApproval('get', {
+        rpId: validated.rpId,
+        origin: validated.origin,
+        userName: chosen.userName || chosen.rpName || '',
+      });
+      if (!approved) return { ok: false, fallback: true, error: 'user-declined' };
+    }
+
+    const approvalToken = passkeyApprovalStore.issue({
+      rpId: validated.rpId,
+      origin: validated.origin,
+      candidateId: chosen.id,
+      credentialId: chosen.credentialId,
+    });
+    return { ok: true, selectedId: chosen.id, approvalToken };
+  } catch (err) {
+    return { ok: false, fallback: true, error: err && err.message ? err.message : 'approval-failed' };
+  } finally {
+    _passkeyApprovalInFlight = false;
+  }
+});
+
+ipcMain.handle('passkey-sign-crypto', async (event, { record, req, approvalToken } = {}) => {
+  assertTrustedIpcSender(event);
+  if (!isUnlocked) return { ok: false, fallback: true, error: 'locked' };
+  if (_passkeyApprovalInFlight) return { ok: false, fallback: true, error: 'busy' };
+  _passkeyApprovalInFlight = true;
+  try {
+    const validated = passkeyEngine.resolveAndValidateRpId(req && req.rpId, req && req.origin);
+    if (typeof approvalToken === 'string' && approvalToken.length > 0) {
+      const consumed = passkeyApprovalStore.consume(approvalToken, {
+        rpId: validated.rpId,
+        origin: validated.origin,
+        credentialId: record && record.passkeyCredentialId ? String(record.passkeyCredentialId) : '',
+      });
+      if (!consumed) {
+        return { ok: false, fallback: true, error: 'invalid-approval-token' };
+      }
+    } else {
+      const approved = await promptPasskeyApproval('get', {
+        rpId: validated.rpId,
+        origin: validated.origin,
+        userName: record && (record.passkeyUserName || record.username) ? (record.passkeyUserName || record.username) : '',
+      });
+      if (!approved) return { ok: false, fallback: true, error: 'user-declined' };
+    }
+    const signed = passkeyEngine.signPasskeyAssertion(record, req);
+    return { ok: true, ...signed };
+  } catch (err) {
+    return { ok: false, fallback: true, error: err && err.message ? err.message : 'sign-failed' };
+  } finally {
+    if (record && typeof record === 'object' && 'passkeyPrivateKey' in record) {
+      record.passkeyPrivateKey = '';
+    }
+    _passkeyApprovalInFlight = false;
+  }
+});
+
+ipcMain.handle('export-kdbx-file', async (event, { entries, password, defaultName } = {}) => {
+  assertTrustedIpcSender(event);
+  if (!isUnlocked) throw new Error('Vault is locked');
+  if (!Array.isArray(entries)) throw new Error('Invalid entries array');
+  if (typeof password !== 'string' || password.length === 0 || password.length > 1024) {
+    throw new Error('Invalid password');
+  }
+  const safeName = (typeof defaultName === 'string' && defaultName.trim())
+    ? path.basename(defaultName.trim())
+    : 'fuin-vault.kdbx';
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: safeName.endsWith('.kdbx') ? safeName : `${safeName}.kdbx`,
+    filters: [{ name: 'KeePass Database (.kdbx)', extensions: ['kdbx'] }],
+  });
+  if (canceled || !filePath) {
+    return { ok: false, canceled: true };
+  }
+  const kdbxBuf = await kdbxService.exportKdbxBuffer(entries, password);
+  writeAtomicSync(filePath, kdbxBuf, { mode: 0o600 });
+  return { ok: true };
+});
+
 // ── IPC: Uygulama İçi Güncelleme Yöneticisi ────────────────────────
 const MAX_CHECKSUMS_FILE_BYTES = 64 * 1024;
+const MAX_CHECKSUMS_SIG_BYTES = 16 * 1024;
 const CHECKSUM_FETCH_TIMEOUT_MS = 8000;
 
 function isValidSha256Hex(v) {
@@ -2034,24 +2591,24 @@ function parseSha256FromChecksumsText(text, targetFilename) {
   return null;
 }
 
-async function fetchExpectedSha256FromChecksumsUrl(checksumUrl, safeFilename) {
-  if (!checksumUrl || typeof checksumUrl !== 'string') {
-    throw new Error('Invalid checksum URL');
+async function fetchBoundedGitHubReleaseAssetBytes(assetUrl, maxBytes, label = 'checksum') {
+  if (!assetUrl || typeof assetUrl !== 'string') {
+    throw new Error(`Invalid ${label} URL`);
   }
-  let parsedChecksumUrl;
+  let parsedUrl;
   try {
-    parsedChecksumUrl = new URL(checksumUrl.trim());
+    parsedUrl = new URL(assetUrl.trim());
   } catch {
-    throw new Error('Malformed checksum URL');
+    throw new Error(`Malformed ${label} URL`);
   }
   if (
-    parsedChecksumUrl.protocol !== 'https:' ||
-    parsedChecksumUrl.username ||
-    parsedChecksumUrl.password ||
-    parsedChecksumUrl.hostname !== 'github.com' ||
-    !parsedChecksumUrl.pathname.startsWith('/Sombooo/Fuin/releases/download/')
+    parsedUrl.protocol !== 'https:' ||
+    parsedUrl.username ||
+    parsedUrl.password ||
+    parsedUrl.hostname !== 'github.com' ||
+    !parsedUrl.pathname.startsWith('/Sombooo/Fuin/releases/download/')
   ) {
-    throw new Error('Unauthorized checksum source');
+    throw new Error(`Unauthorized ${label} source`);
   }
 
   const controller = new AbortController();
@@ -2060,23 +2617,23 @@ async function fetchExpectedSha256FromChecksumsUrl(checksumUrl, safeFilename) {
   }, CHECKSUM_FETCH_TIMEOUT_MS);
 
   try {
-    const res = await fetch(parsedChecksumUrl.href, {
+    const res = await fetch(parsedUrl.href, {
       signal: controller.signal,
       headers: { 'User-Agent': 'Fuin-Desktop-Updater' }
     });
     if (!res.ok) {
-      throw new Error(`Checksum HTTP error ${res.status}`);
+      throw new Error(`${label} HTTP error ${res.status}`);
     }
     if (!isTrustedUpdateRedirectUrl(res.url)) {
-      throw new Error('Untrusted redirect host during checksum download');
+      throw new Error(`Untrusted redirect host during ${label} download`);
     }
 
+    const sizeLabel = label === 'checksum' ? 'Checksums file' : label;
     const declaredBytes = parseInt(res.headers?.get?.('content-length') || '0', 10);
-    if (declaredBytes > MAX_CHECKSUMS_FILE_BYTES) {
-      throw new Error('Checksums file exceeds maximum allowed size');
+    if (declaredBytes > maxBytes) {
+      throw new Error(`${sizeLabel} exceeds maximum allowed size`);
     }
 
-    let text;
     if (res.body && typeof res.body.getReader === 'function') {
       const reader = res.body.getReader();
       const chunks = [];
@@ -2086,24 +2643,47 @@ async function fetchExpectedSha256FromChecksumsUrl(checksumUrl, safeFilename) {
         if (done) break;
         const chunkBuf = Buffer.from(value);
         total += chunkBuf.length;
-        if (total > MAX_CHECKSUMS_FILE_BYTES) {
+        if (total > maxBytes) {
           try { await reader.cancel(); } catch {}
-          throw new Error('Checksums file exceeds maximum allowed size');
+          throw new Error(`${sizeLabel} exceeds maximum allowed size`);
         }
         chunks.push(chunkBuf);
       }
-      text = Buffer.concat(chunks, total).toString('utf8');
-    } else {
-      text = await res.text();
-      if (Buffer.byteLength(text, 'utf8') > MAX_CHECKSUMS_FILE_BYTES) {
-        throw new Error('Checksums file exceeds maximum allowed size');
-      }
+      return Buffer.concat(chunks, total);
     }
 
-    return parseSha256FromChecksumsText(text, safeFilename);
+    const text = await res.text();
+    const buf = Buffer.from(text, 'utf8');
+    if (buf.length > maxBytes) {
+      throw new Error(`${sizeLabel} exceeds maximum allowed size`);
+    }
+    return buf;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchExpectedSha256FromChecksumsUrl(checksumUrl, safeFilename, opts = {}) {
+  const checksumsBuf = await fetchBoundedGitHubReleaseAssetBytes(checksumUrl, MAX_CHECKSUMS_FILE_BYTES, 'checksum');
+  const effectivePubKeys = (opts && opts.publicKeys && typeof opts.publicKeys === 'object')
+    ? opts.publicKeys
+    : (opts && typeof opts.publicKeyPem === 'string'
+      ? opts.publicKeyPem
+      : releaseSignature.getPinnedReleasePublicKeys());
+
+  if (releaseSignature.isReleaseSignatureEnforced(effectivePubKeys)) {
+    const sigUrl = opts && opts.checksumSigUrl;
+    if (!sigUrl || typeof sigUrl !== 'string') {
+      throw new Error('Release checksum signature is required (signature-missing)');
+    }
+    const sigBuf = await fetchBoundedGitHubReleaseAssetBytes(sigUrl, MAX_CHECKSUMS_SIG_BYTES, 'checksum signature');
+    const ver = releaseSignature.verifyChecksumsSignature(checksumsBuf, sigBuf.toString('utf8'), effectivePubKeys);
+    if (!ver.valid) {
+      throw new Error(`Release checksum signature verification failed (${ver.reason})`);
+    }
+  }
+
+  return parseSha256FromChecksumsText(checksumsBuf.toString('utf8'), safeFilename);
 }
 
 const _verifiedUpdateDownloads = new Map();
@@ -2116,7 +2696,8 @@ function getPrivateUpdatesDir() {
   return updatesDir;
 }
 
-ipcMain.handle('download-update', async (event, { url, filename, expectedSha256, checksumUrl } = {}) => {
+ipcMain.handle('download-update', async (event, { url, filename, expectedSha256, checksumUrl, checksumSigUrl } = {}) => {
+  assertTrustedIpcSender(event);
   if (!url || typeof url !== 'string') throw new Error('Invalid download URL');
   let parsedUrl;
   try {
@@ -2143,14 +2724,39 @@ ipcMain.handle('download-update', async (event, { url, filename, expectedSha256,
     throw new Error('Unsupported installer format');
   }
 
-  let resolvedExpectedSha256 = null;
   if (expectedSha256 !== undefined && expectedSha256 !== null && expectedSha256 !== '') {
     if (!isValidSha256Hex(expectedSha256)) {
       throw new Error('Invalid SHA-256 checksum format');
     }
+  }
+
+  let resolvedExpectedSha256 = null;
+  if (releaseSignature.isReleaseSignatureEnforced()) {
+    if (!checksumUrl || !checksumSigUrl) {
+      return {
+        success: false,
+        verified: false,
+        error: 'signature-missing'
+      };
+    }
+    resolvedExpectedSha256 = await fetchExpectedSha256FromChecksumsUrl(checksumUrl, safeFilename, {
+      checksumSigUrl
+    });
+    if (expectedSha256 !== undefined && expectedSha256 !== null && expectedSha256 !== '') {
+      if (resolvedExpectedSha256) {
+        const callerBuf = Buffer.from(expectedSha256.trim().toLowerCase(), 'utf8');
+        const signedBuf = Buffer.from(resolvedExpectedSha256, 'utf8');
+        if (callerBuf.length !== signedBuf.length || !crypto.timingSafeEqual(callerBuf, signedBuf)) {
+          throw new Error('Unsigned checksum does not match signed SHA256SUMS.txt');
+        }
+      }
+    }
+  } else if (expectedSha256 !== undefined && expectedSha256 !== null && expectedSha256 !== '') {
     resolvedExpectedSha256 = expectedSha256.trim().toLowerCase();
   } else if (checksumUrl !== undefined && checksumUrl !== null && checksumUrl !== '') {
-    resolvedExpectedSha256 = await fetchExpectedSha256FromChecksumsUrl(checksumUrl, safeFilename);
+    resolvedExpectedSha256 = await fetchExpectedSha256FromChecksumsUrl(checksumUrl, safeFilename, {
+      checksumSigUrl
+    });
   }
 
   // UPD-01: Fail CLOSED when expected SHA-256 cannot be resolved
@@ -2310,7 +2916,8 @@ ipcMain.handle('download-update', async (event, { url, filename, expectedSha256,
   };
 });
 
-ipcMain.handle('install-update', async (_, { filePath } = {}) => {
+ipcMain.handle('install-update', async (event, { filePath } = {}) => {
+  assertTrustedIpcSender(event);
   if (!filePath || typeof filePath !== 'string') return false;
   const updatesDir = getPrivateUpdatesDir();
   const realUpdatesDir = fs.realpathSync(updatesDir);
@@ -2422,7 +3029,8 @@ function stopExtensionBridge() {
   return extensionBridge.stopExtensionBridge();
 }
 
-ipcMain.handle('ext-response', (_, { requestId, payload }) => {
+ipcMain.handle('ext-response', (event, { requestId, payload }) => {
+  assertTrustedIpcSender(event);
   return extensionBridge.handleExtResponse(requestId, payload);
 });
 
@@ -2434,7 +3042,8 @@ ipcMain.handle('ext-bridge-status', () => {
   return extensionBridge.getExtBridgeStatus(app);
 });
 
-ipcMain.handle('register-chrome-ext-id', (_, { extensionId }) => {
+ipcMain.handle('register-chrome-ext-id', (event, { extensionId }) => {
+  assertTrustedIpcSender(event);
   if (!isUnlocked) {
     throw new Error('Vault is locked');
   }

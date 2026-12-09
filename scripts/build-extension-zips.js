@@ -22,6 +22,7 @@ const EXT_DIR = path.join(ROOT_DIR, 'browser-extension');
 const EXTENSION_ASSETS = [
   'background.js',
   'content.js',
+  'passkey-bridge.js',
   'popup.html',
   'popup.js',
   'icons/icon16.png',

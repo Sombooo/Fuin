@@ -442,15 +442,7 @@
       return;
     }
 
-    // TOTP Otomatik Kopyalama (Eğer kayıtta 2FA varsa)
-    if (revealRes.totp) {
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(revealRes.totp);
-        }
-      } catch {}
-    }
-
+    // Güvenlik: TOTP otomatik kopyalaması web sayfasının clipboard API'si yerine masaüstü copy-secure (30sn SHA-256 temizlik) üzerinden yapılır.
     fillForm(targetField, revealRes);
   }
 
@@ -1583,5 +1575,32 @@
       }
       sendResponse?.({ ok: true });
     }
+  });
+
+  // ── WebAuthn Passkey MAIN-World Köprüsü ──
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const d = event.data;
+    if (!d || d.__fuinPasskey !== 'req' || !d.reqId) return;
+    if (d.action !== 'create' && d.action !== 'get') return;
+
+    const msgType = d.action === 'create' ? 'fuin-passkey-create' : 'fuin-passkey-get';
+    sendRuntimeMessage({ type: msgType, payload: d.payload || {} })
+      .then((result) => {
+        window.postMessage(
+          {
+            __fuinPasskey: 'res',
+            reqId: d.reqId,
+            result: result && typeof result === 'object' ? result : { fallback: true }
+          },
+          window.location.origin
+        );
+      })
+      .catch(() => {
+        window.postMessage(
+          { __fuinPasskey: 'res', reqId: d.reqId, result: { fallback: true } },
+          window.location.origin
+        );
+      });
   });
 })();

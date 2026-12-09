@@ -557,9 +557,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
     }
     if (msg.type === 'fuin-copy-secure' && msg.entryId) {
-      const allowedFields = new Set(['username', 'password', 'cardNumber', 'cardCvv', 'secureNote']);
+      const allowedFields = new Set(['username', 'password', 'totp', 'cardNumber', 'cardCvv', 'secureNote']);
       const field = allowedFields.has(msg.field) ? msg.field : 'password';
-      if ((field === 'username' || field === 'password') && !msg.domain) return;
+      if ((field === 'username' || field === 'password' || field === 'totp') && !msg.domain) return;
       askFuinWithProtocol({
         type: 'copy-secure',
         entryId: String(msg.entryId).slice(0, 128),
@@ -650,6 +650,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!rawTabUrl) return;
 
   let actualDomain;
+  let actualOrigin;
   try {
     const parsedTabUrl = new URL(rawTabUrl);
     if (parsedTabUrl.protocol !== 'https:') return;
@@ -659,15 +660,59 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         isSameSiteSafe(parsedSenderUrl.hostname, parsedTabUrl.hostname);
       if (parsedSenderUrl.protocol !== 'https:' || (parsedSenderUrl.origin !== parsedTabUrl.origin && !sameSiteSubmit)) return;
       actualDomain = sameSiteSubmit ? parsedSenderUrl.hostname : parsedTabUrl.hostname;
+      actualOrigin = sameSiteSubmit ? parsedSenderUrl.origin : parsedTabUrl.origin;
     } else {
       actualDomain = parsedTabUrl.hostname;
+      actualOrigin = parsedTabUrl.origin;
     }
   } catch { return; }
 
   if (!actualDomain || typeof actualDomain !== 'string' || actualDomain.length > 253) return;
+  if (!actualOrigin || typeof actualOrigin !== 'string' || actualOrigin.length > 260) return;
 
   if (msg.type === 'fuin-lookup') {
     askFuinWithProtocol({ type: 'lookup', domain: actualDomain }).then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'fuin-passkey-create') {
+    const p = msg.payload && typeof msg.payload === 'object' ? msg.payload : {};
+    askFuinWithProtocol({
+      type: 'passkey-create',
+      origin: actualOrigin,
+      hostname: actualDomain,
+      rpId: typeof p.rpId === 'string' ? p.rpId.slice(0, 253) : actualDomain,
+      rpName: typeof p.rpName === 'string' ? p.rpName.slice(0, 128) : actualDomain,
+      userIdB64u: typeof p.userIdB64u === 'string' ? p.userIdB64u.slice(0, 256) : '',
+      userName: typeof p.userName === 'string' ? p.userName.slice(0, 256) : '',
+      userDisplayName: typeof p.userDisplayName === 'string' ? p.userDisplayName.slice(0, 256) : '',
+      challengeB64u: typeof p.challengeB64u === 'string' ? p.challengeB64u.slice(0, 512) : '',
+      pubKeyCredParams: Array.isArray(p.pubKeyCredParams) ? p.pubKeyCredParams.slice(0, 16) : [],
+      excludeCredentials: Array.isArray(p.excludeCredentials) ? p.excludeCredentials.slice(0, 32) : []
+    }).then((res) => {
+      if (res && res.ok && res.credential && !res.fallback) {
+        sendResponse({ ok: true, credential: res.credential });
+      } else {
+        sendResponse({ fallback: true, error: res?.error || 'unavailable' });
+      }
+    });
+    return true;
+  }
+  if (msg.type === 'fuin-passkey-get') {
+    const p = msg.payload && typeof msg.payload === 'object' ? msg.payload : {};
+    askFuinWithProtocol({
+      type: 'passkey-get',
+      origin: actualOrigin,
+      hostname: actualDomain,
+      rpId: typeof p.rpId === 'string' ? p.rpId.slice(0, 253) : actualDomain,
+      challengeB64u: typeof p.challengeB64u === 'string' ? p.challengeB64u.slice(0, 512) : '',
+      allowCredentials: Array.isArray(p.allowCredentials) ? p.allowCredentials.slice(0, 32) : []
+    }).then((res) => {
+      if (res && res.ok && res.credential && !res.fallback) {
+        sendResponse({ ok: true, credential: res.credential });
+      } else {
+        sendResponse({ fallback: true, error: res?.error || 'unavailable' });
+      }
+    });
     return true;
   }
   if (msg.type === 'fuin-open-app') {

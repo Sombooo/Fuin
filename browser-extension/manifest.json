@@ -17,6 +17,12 @@
       "matches": ["https://*/*"],
       "js": ["content.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://*/*"],
+      "js": ["passkey-bridge.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ],
   "action": {

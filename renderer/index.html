@@ -96,6 +96,12 @@
           <button class="nav-item" id="nav-notes">
             <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span> <span data-i18n="navNotes">Güvenli Notlar</span>
           </button>
+          <button class="nav-item" id="nav-ssh">
+            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span> <span data-i18n="navSshKeys">SSH Anahtarları</span>
+          </button>
+          <button class="nav-item" id="nav-passkeys">
+            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><circle cx="10" cy="8" r="4"/><path d="M4 20c0-3.3 2.7-6 6-6"/><path d="M16 14l4 4"/><path d="M20 14l-4 4"/></svg></span> <span data-i18n="navPasskeys">Passkey'ler</span>
+          </button>
           <button class="nav-item" id="nav-fav">
             <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span> <span data-i18n="navFav">Favoriler</span>
           </button>
@@ -199,6 +205,16 @@
             <div class="io-title" style="color:var(--ac)" data-i18n="ioImportEncTitle">↓ Şifreli Yedek Geri Yükle (.fuin / .bak)</div>
             <div class="io-sub" data-i18n="ioImportEncSub">Daha önce aldığınız .fuin veya otomatik .bak yedeğini güvenle geri yükleyin.</div>
             <button class="btn-io pri" id="btnImportEncrypted" data-i18n="ioImportEncBtn">Şifreli Yedek Seç</button>
+          </div>
+          <div class="io-card" style="border-color:rgba(90,154,110,0.22);">
+            <div class="io-title" style="color:var(--ac2)" data-i18n="ioExportKdbxTitle">↑ KeePass Dışa Aktar (.kdbx)</div>
+            <div class="io-sub" data-i18n="ioExportKdbxSub">Kasanızı açık standart KDBX 4.0 (KeePassXC uyumlu) şifreli veritabanı olarak kaydedin.</div>
+            <button class="btn-io" id="btnExportKdbx" data-i18n="ioExportKdbxBtn">KDBX İndir</button>
+          </div>
+          <div class="io-card" style="border-color:rgba(90,154,110,0.22);">
+            <div class="io-title" style="color:var(--ac2)" data-i18n="ioImportKdbxTitle">↓ KeePass İçe Aktar (.kdbx)</div>
+            <div class="io-sub" data-i18n="ioImportKdbxSub">KeePassXC / KeePass 2.x (.kdbx 4.x) veritabanınızı şifresiyle kayıpsız içe aktarın.</div>
+            <button class="btn-io" id="btnImportKdbx" data-i18n="ioImportKdbxBtn">KDBX Seç</button>
           </div>
           <div class="io-card">
             <div class="io-title" data-i18n="ioExportJsonTitle">↑ JSON Dışa Aktar</div>
@@ -376,6 +392,44 @@
               <input type="checkbox" id="toggleExtPromptApproval" class="settings-checkbox">
             </div>
           </div>
+
+          <div class="io-card" id="sshAgentCard">
+            <div class="settings-card-head-group">
+              <div class="settings-card-header">
+                <div class="io-title settings-card-title">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ac)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  <span data-i18n="settingSshAgentTitle">Fuin SSH Agent</span>
+                </div>
+                <span id="sshAgentStatusBadge" class="settings-status-pill" data-i18n="sshAgentInactive">Kapalı</span>
+              </div>
+              <div class="io-sub" data-i18n="settingSshAgentSub">SSH ve Git imzalama işlemlerinde özel anahtarlarınızı diske açık kaydetmeden doğrudan kasanızdan imzalayın.</div>
+            </div>
+
+            <div class="settings-toggle-row">
+              <div>
+                <div class="settings-toggle-title" data-i18n="sshAgentToggleLabel">SSH Agent Soketini Etkinleştir</div>
+                <div class="settings-toggle-sub" data-i18n="sshAgentToggleSub">Kasa açıkken yerel OpenSSH soketi üzerinden yalnızca açık anahtarları sunar.</div>
+              </div>
+              <input type="checkbox" id="sshAgentToggle" class="settings-checkbox">
+            </div>
+
+            <div class="settings-toggle-row">
+              <div>
+                <div class="settings-toggle-title" data-i18n="sshAgentApprovalLabel">Her İmza İsteğinde Onay / Touch ID İste</div>
+                <div class="settings-toggle-sub" data-i18n="sshAgentApprovalSub">Önerilen: SSH bağlantısı veya git commit imzalanmadan önce onay ister.</div>
+              </div>
+              <input type="checkbox" id="sshAgentApprovalToggle" class="settings-checkbox" checked>
+            </div>
+
+            <div class="ext-browsers-box" style="gap:6px;">
+              <div style="font-family:var(--mono);font-size:11px;color:var(--mu);" data-i18n="sshAgentSocketLabel">Terminal komutu (SSH_AUTH_SOCK):</div>
+              <div class="ssh-cmd-row">
+                <code id="sshAgentExportCmd" class="ssh-cmd-code">export SSH_AUTH_SOCK="~/.fuin/ssh-agent.sock"</code>
+                <button type="button" class="btn-io" id="btnCopySshExport" data-i18n="btnCopySshExport" style="font-size:11px;padding:5px 10px;">Kopyala</button>
+              </div>
+              <div style="font-family:var(--mono);font-size:10px;color:var(--mu);" data-i18n="sshAgentGitHint">Git imza için: git config --global gpg.format ssh</div>
+            </div>
+          </div>
         </div>
 
         <!-- 3. BACKUPS & SYSTEM -->
@@ -527,6 +581,10 @@
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           <span data-i18n="typeNote">Güvenli Not</span>
         </button>
+        <button type="button" class="type-btn" data-type="ssh_key" id="btnTypeSsh">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <span data-i18n="typeSshKey">SSH Anahtarı</span>
+        </button>
       </div>
 
       <div class="fg">
@@ -633,7 +691,46 @@
         </div>
       </div>
 
+      <!-- SSH KEY FIELDS -->
+      <div id="section-ssh-fields" style="display:none; flex-direction:column; gap:12px;">
+        <div style="display:grid; grid-template-columns: 1fr auto; gap:8px; align-items:end;">
+          <div class="fg">
+            <label data-i18n="fieldSshAlg">Algoritma</label>
+            <select class="fi" id="f-ssh-alg">
+              <option value="ed25519" data-i18n="sshAlgEd25519">Ed25519 (Önerilen)</option>
+              <option value="ecdsa-p256">ECDSA P-256 (nistp256)</option>
+            </select>
+          </div>
+          <button type="button" class="btn-io pri" id="btnGenerateSshKey" data-i18n="btnGenerateSshKey" style="height:36px;">Anahtar Üret</button>
+        </div>
+        <div class="fg">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <label data-i18n="fieldSshPubKey" style="margin-bottom:0;">Açık Anahtar (Public Key)</label>
+            <button type="button" class="btn-io" id="btnCopyModalSshPub" data-i18n="btnCopySshPub" style="padding:2px 8px;font-size:10px;">Kopyala</button>
+          </div>
+          <input class="fi" id="f-ssh-pubkey" readonly placeholder="ssh-ed25519 AAAA..." style="font-family:var(--mono);font-size:11px;">
+          <div id="f-ssh-fingerprint" style="font-family:var(--mono);font-size:10px;color:var(--mu);word-break:break-all;"></div>
+        </div>
+        <div class="fg">
+          <label data-i18n="fieldSshPrivKey">Özel Anahtar (Private Key PEM / OpenSSH)</label>
+          <textarea class="fi" id="f-ssh-privkey" data-i18n-placeholder="fieldSshPrivKeyPh" placeholder="-----BEGIN OPENSSH PRIVATE KEY----- veya PKCS#8 PEM..." rows="5" autocomplete="off" spellcheck="false" style="resize:vertical; min-height:96px; line-height:1.4; font-family:var(--mono); font-size:11px;"></textarea>
+        </div>
+      </div>
+
       <div class="fg"><label data-i18n="fieldNote">Not (opsiyonel)</label><input class="fi" id="f-note" data-i18n-placeholder="fieldNotePh" placeholder="güvenlik sorusu, ipucu..."></div>
+
+      <div class="fg">
+        <label data-i18n="fieldTags">Etiketler (opsiyonel)</label>
+        <input class="fi" id="f-tags" data-i18n-placeholder="fieldTagsPh" placeholder="iş, 2fa, sunucu (virgülle ayırın)">
+      </div>
+
+      <div id="customFieldsSection" class="cf-section">
+        <div class="cf-head">
+          <div class="modal-section" style="margin:0;" data-i18n="sectionCustomFields">Özel Alanlar</div>
+          <button type="button" class="btn-io btn-add-cf" id="btnAddCustomField" data-i18n="btnAddCustomField">+ Alan Ekle</button>
+        </div>
+        <div id="customFieldsList" class="cf-list"></div>
+      </div>
 
       <div id="section-2fa-wrap" style="display:flex; flex-direction:column; gap:12px;">
         <div class="modal-divider"></div>

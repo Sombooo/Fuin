@@ -9,11 +9,64 @@
 
   const CHANGELOG_ENTRIES = [
     {
+      version: '1.0.0-beta.14',
+      tag: 'v1.0.0-beta.14',
+      date: 'Aralık 2026',
+      dateEn: 'December 2026',
+      isCurrent: true,
+      title: 'WebAuthn Passkeys, Kuantum-Sonrası Hibrit İmzalar, SSH Agent & KDBX 4.0',
+      titleEn: 'WebAuthn Passkeys, Post-Quantum Hybrid Signatures, SSH Agent & KDBX 4.0',
+      summary: 'Masaüstü ve Android 14+ için tam çevrimdışı WebAuthn/FIDO2 Passkey desteği (ES256, EdDSA ve RFC 9964 ML-DSA), yerleşik SSH Agent, tam KDBX 4.0 içe/dışa aktarım, libsodium bellek koruması ve zorunlu Hibrit Ed25519 + ML-DSA-65 sürüm imzalama eklenir.',
+      summaryEn: 'Introduces 100% offline WebAuthn/FIDO2 Passkeys on Desktop and Android 14+ (ES256, EdDSA & RFC 9964 ML-DSA), a built-in local SSH Agent, full KDBX 4.0 import/export, libsodium memory wiping, and mandatory Hybrid Ed25519 + ML-DSA-65 release signature enforcement.',
+      highlights: [
+        {
+          badge: 'security',
+          badgeText: 'PASSKEYS & PQC',
+          badgeTextEn: 'PASSKEYS & PQC',
+          icon: 'key',
+          title: 'Çevrimdışı WebAuthn Passkeys (ES256, EdDSA & RFC 9964 ML-DSA)',
+          titleEn: 'Offline WebAuthn Passkeys (ES256, EdDSA & RFC 9964 ML-DSA)',
+          desc: 'Tarayıcı eklentisi (v1.0.5) ve Android 14+ CredentialProviderService ile yerel Passkey oluşturma/giriş; çoklu hesap seçici, onay öncesi özel anahtar şifreli tutma ve Masaüstü ↔ Mobil LAN P2P eşitlemesi eklendi.',
+          descEn: 'Adds native Passkey registration & sign-in via the browser extension (v1.0.5) and Android 14+ CredentialProviderService, with multi-account selection, post-approval private key decryption, and Desktop ↔ Mobile LAN P2P sync.'
+        },
+        {
+          badge: 'security',
+          badgeText: 'HİBRİT İMZA',
+          badgeTextEn: 'HYBRID SIGNING',
+          icon: 'shield-check',
+          title: 'Zorunlu Ed25519 + ML-DSA-65 (FIPS 204) Güncelleme Doğrulaması',
+          titleEn: 'Mandatory Ed25519 + ML-DSA-65 (FIPS 204) Update Verification',
+          desc: 'Masaüstü güncelleyici artık gömülü Hibrit Ed25519 + ML-DSA-65 açık anahtarlarıyla SHA256SUMS.txt.sig imzasını fail-closed doğrular; mobil güncelleyicide ise APK SHA-256 doğrulaması ve TOCTOU koruması zorunlu kılındı.',
+          descEn: 'The desktop updater now enforces fail-closed Hybrid Ed25519 + ML-DSA-65 signature verification on SHA256SUMS.txt.sig against pinned public keys, while mobile self-updates require mandatory SHA-256 + anti-TOCTOU re-verification.'
+        },
+        {
+          badge: 'vault',
+          badgeText: 'SSH & KDBX 4.0',
+          badgeTextEn: 'SSH & KDBX 4.0',
+          icon: 'key',
+          title: 'Yerel SSH Agent, Ed25519 Anahtar Üretimi & KDBX 4.0 Tam Desteği',
+          titleEn: 'Local SSH Agent, Ed25519 Keygen & Full KDBX 4.0 Portability',
+          desc: 'Masaüstünde yerel Unix soket SSH Agent + Touch ID/onay akışı, her iki platformda Ed25519 SSH anahtarı oluşturma, KeePass KDBX 4.0 (Argon2id + ChaCha20/AES-256) içe/dışa aktarım ve açık kaynak bağımsız kurtarma aracı (fuin-decrypt.js) eklendi.',
+          descEn: 'Adds a local Unix-socket SSH Agent with Touch ID/approval on Desktop, Ed25519 SSH key generation on both platforms, bidirectional KeePass KDBX 4.0 (Argon2id + ChaCha20/AES-256), and the standalone open-source decrypt tool (fuin-decrypt.js).'
+        },
+        {
+          badge: 'mobile',
+          badgeText: 'BELLEK & TEHDİT MODELİ',
+          badgeTextEn: 'MEMORY & HARDENING',
+          icon: 'smartphone',
+          title: 'libsodium Bellek Kilidi, Özel Alanlar, Etiketler & 0 Bağımlılık Açığı',
+          titleEn: 'libsodium Memory Protection, Custom Fields, Tags & Zero Audit Vulns',
+          desc: 'Hassas veriler RAM içinde libsodium ile korunup temizlenir; özel alanlar/etiketler eklendi, TOTP otomatik kopyalama masaüstü copy-secure köprüsüne taşındı ve üretim npm audit 0 zafiyete indirildi.',
+          descEn: 'Protects and zeroizes secrets in RAM with libsodium, adds custom fields and tags, routes extension TOTP auto-copy through Desktop copy-secure, and reaches 0 production npm audit vulnerabilities.'
+        }
+      ]
+    },
+    {
       version: '1.0.0-beta.13',
       tag: 'v1.0.0-beta.13',
       date: 'Aralık 2026',
       dateEn: 'December 2026',
-      isCurrent: true,
+      isCurrent: false,
       title: 'Proton Pass CSV & JSON İçe Aktarımı, Güvenlik Sertleştirmesi & Proton Mail Autofill',
       titleEn: 'Proton Pass CSV & JSON Import, Security Hardening & Proton Mail Autofill',
       summary: 'Proton Pass CSV ve JSON (vaults) formatları için tam içe aktarım desteği, lansman öncesi çekirdek/eklenti/LAN güvenlik sertleştirmesi, mobilde Proton Mail otomatik doldurma eşleşmesi ve Ayarlar içine Fuin Destek kartı eklenir.',

@@ -1,22 +1,42 @@
 @font-face {
-  font-family: 'JetBrains Mono';
-  src: url('../assets/fonts/JetBrainsMono-Regular.ttf') format('truetype');
-  font-weight: 400; font-style: normal;
+  font-family: 'Geist';
+  src: url('../assets/fonts/Geist-Regular.woff2') format('woff2');
+  font-weight: 400; font-style: normal; font-display: swap;
 }
 @font-face {
-  font-family: 'JetBrains Mono';
-  src: url('../assets/fonts/JetBrainsMono-Medium.ttf') format('truetype');
-  font-weight: 500; font-style: normal;
+  font-family: 'Geist';
+  src: url('../assets/fonts/Geist-Medium.woff2') format('woff2');
+  font-weight: 500; font-style: normal; font-display: swap;
 }
 @font-face {
-  font-family: 'JetBrains Mono';
-  src: url('../assets/fonts/JetBrainsMono-SemiBold.ttf') format('truetype');
-  font-weight: 600; font-style: normal;
+  font-family: 'Geist';
+  src: url('../assets/fonts/Geist-SemiBold.woff2') format('woff2');
+  font-weight: 600; font-style: normal; font-display: swap;
 }
 @font-face {
-  font-family: 'JetBrains Mono';
-  src: url('../assets/fonts/JetBrainsMono-Bold.ttf') format('truetype');
-  font-weight: 700; font-style: normal;
+  font-family: 'Geist';
+  src: url('../assets/fonts/Geist-Bold.woff2') format('woff2');
+  font-weight: 700; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../assets/fonts/GeistMono-Regular.woff2') format('woff2');
+  font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../assets/fonts/GeistMono-Medium.woff2') format('woff2');
+  font-weight: 500; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../assets/fonts/GeistMono-SemiBold.woff2') format('woff2');
+  font-weight: 600; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../assets/fonts/GeistMono-Bold.woff2') format('woff2');
+  font-weight: 700; font-style: normal; font-display: swap;
 }
 
 :root {
@@ -25,15 +45,38 @@
   --card:  #e8e2d8;
   --b:     #c8c0b0;
   --b2:    #b0a898;
+  --b-subtle: #9a9183;
   --text:  #2a2520;
-  --mu:    #8a8078;
+  --mu:    #645b53;
+  --placeholder: #6c635a;
   --ac:    #3d6b4f;
   --ac2:   #8b4513;
   --red:   #a0342a;
   --green: #3d6b4f;
   --amber: #b07020;
-  --mono:  'JetBrains Mono', monospace;
-  --sans:  'JetBrains Mono', monospace;
+  --pw-letter: #2a2520;
+  --pw-digit:  #2c6e58;
+  --pw-symbol: #b85d2e;
+  --sans:  'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono:  'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* 4pt / 8pt Spacing Scale */
+  --space-xs:   4px;
+  --space-sm:   8px;
+  --space-md:   12px;
+  --space-base: 16px;
+  --space-lg:   24px;
+  --space-xl:   32px;
+
+  /* Z-Index Layer Scale */
+  --z-base:     0;
+  --z-app:      1;
+  --z-sticky:   10;
+  --z-dropdown: 20;
+  --z-lock:     40;
+  --z-modal:    50;
+  --z-titlebar: 60;
+  --z-toast:    70;
 }
 
 [data-theme="dark"] {
@@ -42,13 +85,18 @@
   --card:  #2a2720;
   --b:     #3d3830;
   --b2:    #5a5248;
+  --b-subtle: #524b40;
   --text:  #e8e2d8;
-  --mu:    #8a8078;
+  --mu:    #a69d92;
+  --placeholder: #9c9388;
   --ac:    #5a9a6e;
   --ac2:   #c88040;
   --red:   #d45a4a;
   --green: #5a9a6e;
   --amber: #d4982a;
+  --pw-letter: #e8e2d8;
+  --pw-digit:  #6fb899;
+  --pw-symbol: #e09662;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -57,6 +105,9 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   height: 100vh;
   overflow: hidden;
   user-select: none;
@@ -66,7 +117,7 @@ body::before {
   content: '';
   position: fixed; inset: 0;
   background-image: url("data:image/svg+xml,%3Csvg width='4' height='4' viewBox='0 0 4 4' xmlns='http://www.w3.org/2000/svg'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23c8c0b0' opacity='0.15'/%3E%3C/svg%3E");
-  pointer-events: none; z-index: 0;
+  pointer-events: none; z-index: var(--z-base);
 }
 
 [data-theme="dark"] body::before {
@@ -78,7 +129,7 @@ body::before {
   position: fixed; top: 0; left: 0; right: 0; height: 38px;
   background: var(--paper); border-bottom: 1px solid var(--b);
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 14px; z-index: 1000; -webkit-app-region: drag;
+  padding: 0 14px; z-index: var(--z-titlebar); -webkit-app-region: drag;
 }
 .tb-left { display: flex; align-items: center; gap: 10px; }
 .tb-logo { font-family: var(--mono); font-size: 14px; font-weight: 600; color: var(--text); letter-spacing: 1px; }
@@ -151,7 +202,7 @@ body::before {
 
 /* ── LOCK SCREEN ── */
 #lockScreen {
-  position: fixed; inset: 0; z-index: 500;
+  position: fixed; inset: 0; z-index: var(--z-lock);
   background: var(--bg);
   display: flex; align-items: center; justify-content: center;
   flex-direction: column; gap: 0; padding-top: 38px;
@@ -224,7 +275,7 @@ body::before {
 
 /* ── APP LAYOUT ── */
 #app {
-  display: none; position: relative; z-index: 1;
+  display: none; position: relative; z-index: var(--z-app);
   height: 100vh; padding-top: 38px; flex-direction: column;
 }
 .app-body { display: flex; flex: 1; overflow: hidden; }
@@ -311,7 +362,7 @@ body::before {
 /* ── MAIN ── */
 .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .main-header {
-  padding: 16px 20px; border-bottom: 1px solid var(--b);
+  padding: var(--space-base) var(--space-lg); border-bottom: 1px solid var(--b);
   display: flex; align-items: center; gap: 12px; flex-shrink: 0;
   background: var(--paper);
 }
@@ -325,7 +376,7 @@ body::before {
   outline: none; transition: border .15s;
 }
 .search-wrap input:focus { border-color: var(--ac); }
-.search-wrap input::placeholder { color: var(--b2); }
+.search-wrap input::placeholder { color: var(--placeholder); }
 .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--mu); font-size: 13px; }
 .btn-add {
   padding: 8px 16px; background: var(--ac); color: var(--bg);
@@ -337,8 +388,9 @@ body::before {
 
 /* ── PASSWORD LIST ── */
 .pw-list-wrap {
-  flex: 1; overflow-y: auto; padding: 16px;
-  display: flex; flex-direction: column; gap: 8px; background: var(--bg);
+  flex: 1; overflow-y: auto; padding: var(--space-base) var(--space-lg);
+  scroll-padding-top: var(--space-base);
+  display: flex; flex-direction: column; gap: var(--space-sm); background: var(--bg);
 }
 .pw-list-wrap::-webkit-scrollbar,
 #view-settings::-webkit-scrollbar,
@@ -444,7 +496,7 @@ body::before {
   font-family: var(--mono); font-size: 13px; font-weight: 600;
   color: var(--ac); text-transform: uppercase;
 }
-.pw-info { flex: 1; overflow: hidden; }
+.pw-info { flex: 1; min-width: 0; overflow: hidden; }
 .pw-site {
   font-size: 14px; font-weight: 600; margin-bottom: 4px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -502,7 +554,8 @@ body::before {
 .str-dot.weak   { background: var(--red); }
 
 .pw-actions { display: flex; gap: 4px; opacity: 0.75; transition: opacity .12s; }
-.pw-card:hover .pw-actions { opacity: 1; }
+.pw-card:hover .pw-actions,
+.pw-card:focus-within .pw-actions { opacity: 1; }
 .pw-dots { cursor: pointer; transition: color 0.15s ease; }
 .pw-dots:hover { color: var(--ac); }
 .act-btn {
@@ -523,7 +576,7 @@ body::before {
 /* ── MODALS ── */
 .overlay {
   position: fixed; inset: 0; background: rgba(42,37,32,.5);
-  backdrop-filter: blur(4px); z-index: 600;
+  backdrop-filter: blur(4px); z-index: var(--z-modal);
   display: none; align-items: center; justify-content: center; padding: 24px;
   animation: overlayFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -639,7 +692,7 @@ body::before {
   outline: none; transition: border .15s; width: 100%;
 }
 .fi:focus { border-color: var(--ac); }
-.fi::placeholder { color: var(--b2); }
+.fi::placeholder { color: var(--placeholder); }
 select.fi {
   appearance: none; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%238a8078' d='M5 6L0 0h10z'/%3E%3C/svg%3E");
@@ -752,11 +805,11 @@ select.fi option { background: var(--paper); }
 
 /* ── HEALTH PANEL ── */
 .health-grid {
-  display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin-bottom: 16px;
+  display: grid; grid-template-columns: repeat(3,1fr); gap: var(--space-md); margin-bottom: var(--space-base);
 }
 .h-card {
   background: var(--card); border: 1px solid var(--b);
-  border-radius: 4px; padding: 14px; text-align: center;
+  border-radius: 4px; padding: var(--space-base); text-align: center;
 }
 .h-num { font-family: var(--mono); font-size: 28px; font-weight: 600; }
 .h-num.red   { color: var(--red); }
@@ -807,7 +860,7 @@ select.fi option { background: var(--paper); }
 .info-box em { color: var(--ac); font-style: normal; }
 
 /* ── IO PANEL ── */
-.io-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.io-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
 .io-card {
   background: var(--card); border: 1px solid var(--b); border-radius: 4px;
   padding: 16px; display: flex; flex-direction: column; gap: 8px;
@@ -868,7 +921,7 @@ select.fi option { background: var(--paper); }
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px);
   background: var(--text); color: var(--bg); font-family: var(--mono);
   font-size: 12px; padding: 10px 18px; border-radius: 1px;
-  opacity: 0; pointer-events: none; transition: all .3s; z-index: 100000;
+  opacity: 0; pointer-events: none; transition: all .3s; z-index: var(--z-toast);
   letter-spacing: 1px; text-transform: uppercase;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -1791,9 +1844,10 @@ select.fi option { background: var(--paper); }
    SETTINGS HIERARCHY, ACTION BARS, QUIET DETAILS & MODALS
    ═══════════════════════════════════════════════════════════════════ */
 .settings-view {
-  padding: 16px 20px 32px;
+  padding: var(--space-base) var(--space-lg) var(--space-xl);
   background: var(--bg);
   overflow-y: auto;
+  scroll-padding-top: var(--space-base);
   flex: 1;
   min-height: 0;
 }
@@ -2341,6 +2395,298 @@ select.fi option { background: var(--paper); }
   overflow-x: auto;
   white-space: nowrap;
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   GEIST SANS (UI) & GEIST MONO (SECRETS / CODES) TYPOGRAPHY SYSTEM
+   Zen line-height (~1.5), tabular-nums, syntax-colored passwords
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* 1. UI Chrome, Navigation, Headings, Labels, Buttons, Descriptions -> Geist Sans */
+.tb-sub,
+.theme-toggle,
+.lock-sub,
+.field-label,
+.btn-primary,
+.btn-secondary,
+.btn-link,
+.btn-forgot,
+.lock-loading,
+.lock-hint,
+.lock-err,
+.sidebar-label,
+.nav-section,
+.nav-item,
+.nav-foot-txt,
+.btn-sync-side,
+.btn-lock-side,
+.btn-sub-back,
+.main-title,
+.search-inp,
+.search-wrap input,
+.btn-add,
+.pw-site,
+.pw-site-name,
+.pw-user,
+.empty-txt,
+.empty-sub,
+.modal-title,
+.modal-section,
+.type-tab,
+.fg label,
+.fg input:not([type="password"]),
+.fg textarea,
+.fg select,
+.btn-cancel,
+.btn-save,
+.zxcvbn-label,
+.toggle-title,
+.toggle-info > span:first-child,
+.toggle-sub,
+.toggle-info > span:last-child,
+.h-label,
+.h-sub,
+.h-section-title,
+.h-item,
+.btn-scan,
+.scan-btn,
+.scan-status,
+.info-box,
+.warn-box,
+.forgot-msg,
+.breach-site,
+.breach-user,
+.io-title,
+.io-sub,
+.btn-io,
+.io-btn,
+.io-warn,
+.sec-card-title,
+.sec-card-value,
+.sec-card-sub,
+.toast,
+.gen-strength-label,
+.zen-row label,
+.sync-title,
+.qr-preparing span,
+.status-key,
+.expired-overlay span,
+.settings-section-title,
+.settings-select,
+.settings-inline-title,
+.settings-inline-sub,
+.settings-group-title,
+.settings-card-title,
+.settings-card-desc,
+.verify-modal-desc,
+.lan-modal-heading,
+.lan-modal-sub,
+.whatsnew-title,
+.whatsnew-summary,
+.whatsnew-card-title,
+.whatsnew-card-desc,
+.whatsnew-tab,
+.backup-item-date,
+.backup-item-meta,
+.support-card-title,
+.support-card-desc {
+  font-family: var(--sans);
+}
+
+/* Calm Zen line-height (~1.5) & spacing for body copy, modals & cards */
+.modal-body,
+.lock-hint,
+.io-sub,
+.io-warn,
+.sec-card-sub,
+.settings-card-desc,
+.whatsnew-summary,
+.whatsnew-card-desc,
+.empty-sub,
+.support-card-desc {
+  line-height: 1.55;
+}
+
+.pw-site,
+.pw-user,
+.nav-item,
+.zen-row label,
+.fg input,
+.fg textarea {
+  line-height: 1.48;
+}
+
+/* 2. Secrets, Passwords, TOTP, Recovery Keys, SSH, Card Fields -> Geist Mono */
+.pw-dots,
+.pw-reveal,
+.gen-pw-text,
+.gen-pw-colored,
+.totp-code,
+.recovery-key-display,
+.ssh-cmd-code,
+input[type="password"],
+#masterInp,
+#f-pw,
+#curPwInp,
+#newMasterPwInp,
+#newMasterPwConfirmInp,
+#repromptPwInp,
+#newPwInp,
+#f-totp,
+#f-card-number,
+#f-card-expiry,
+#f-card-cvv,
+#f-card-pin,
+#f-ssh-pubkey,
+#f-ssh-privkey,
+#recoveryInp,
+#verifyRecoveryInp {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3. Tabular Numerals for 2FA codes, countdowns, counters & numeric badges (zero jitter) */
+.totp-code,
+#autoLockCountdown,
+.h-num,
+.nav-badge,
+.zen-slider-val,
+.breach-count,
+.crypto-badge,
+.status-val,
+.pw-cat {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 4. Syntax-Colored Monospace Password Display (Letters neutral, Digits sage-teal, Symbols warm amber) */
+.pw-reveal {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+  line-height: 1.45;
+  user-select: text;
+}
+.pw-ch-letter {
+  color: var(--pw-letter);
+}
+.pw-ch-digit {
+  color: var(--pw-digit);
+  font-weight: 600;
+}
+.pw-ch-symbol {
+  color: var(--pw-symbol);
+}
+
+.gen-pw-colored {
+  display: block;
+  min-height: 30px;
+  line-height: 1.45;
+  letter-spacing: 0.6px;
+  word-break: break-all;
+  white-space: pre-wrap;
+  user-select: text;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 19px;
+  font-weight: 500;
+}
+
+/* 5. Balanced Input Text & Placeholder Weight (prevents spindly Geist 400 hints) */
+input,
+textarea,
+.fi,
+.search-wrap input,
+.inp-wrap input {
+  font-weight: 500;
+}
+
+input::placeholder,
+textarea::placeholder,
+.fi::placeholder,
+.search-wrap input::placeholder,
+.inp-wrap input::placeholder {
+  color: var(--placeholder);
+  font-weight: 500;
+  opacity: 1;
+  letter-spacing: 0.01em;
+}
+
+/* 6. Readable Helper Copy & Balanced Sans Button Tracking */
+.io-sub,
+.info-box,
+.warn-box,
+.sec-card-sub,
+.empty-sub,
+.breach-user,
+.scan-status,
+.h-label,
+.toggle-sub,
+.toggle-info > span:last-child,
+.settings-inline-sub,
+.lock-hint {
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.btn-add,
+.btn-save,
+.btn-cancel,
+.btn-io,
+.btn-scan,
+.btn-sync-side,
+.btn-lock-side {
+  letter-spacing: 0.02em;
+}
+
+/* 7. Long-Token Wrapping (URLs, Emails, Recovery Keys) & Sticky Focus Clearance */
+.pw-user,
+.breach-site,
+.breach-user,
+.h-item,
+.recovery-key-display,
+.verify-modal-desc,
+.info-box,
+.warn-box,
+.settings-card-desc,
+.settings-inline-sub {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#view-health,
+#view-io,
+#view-security,
+.modal,
+.modal-body {
+  scroll-padding-top: var(--space-base);
+}
+
+/* 8. Quiet Single-Layer Focus & Reduced Motion Accessibility */
+:is(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--ac);
+  box-shadow: none;
+}
+
+:is(button, a, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 1.5px solid var(--ac);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .pw-card:hover {
+    transform: none;
+  }
+}
+
+
 
 
 

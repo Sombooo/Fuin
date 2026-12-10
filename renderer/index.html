@@ -12,16 +12,17 @@
 ">
 <title>Fuin</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="atelier-layout.css">
 </head>
-<body>
+<body class="layout-atelier">
 
 <!-- TITLEBAR -->
 <div class="titlebar">
   <div class="tb-left">
     <div class="titlebar-controls">
-      <button class="wbtn close"></button>
-      <button class="wbtn min"></button>
-      <button class="wbtn max"></button>
+      <button class="wbtn close" aria-label="Kapat"></button>
+      <button class="wbtn min" aria-label="Küçült"></button>
+      <button class="wbtn max" aria-label="Büyüt"></button>
     </div>
     <span class="tb-sep">|</span>
     <div class="tb-logo">FUIN</div>
@@ -56,7 +57,7 @@
       <div class="field-label" data-i18n="lockMasterLabel">Ana Şifre</div>
       <div class="inp-wrap">
         <input id="masterInp" type="password" data-i18n-placeholder="lockMasterPh" placeholder="şifrenizi girin..." autocomplete="off">
-        <button class="eye-btn" id="btnEyeMaster">●</button>
+        <button class="eye-btn" id="btnEyeMaster" aria-label="Şifreyi göster/gizle">●</button>
       </div>
     </div>
     <div class="lock-loading" id="lockLoading">
@@ -81,32 +82,42 @@
 
     <!-- SIDEBAR -->
     <div class="sidebar">
+      <div class="vault-card">
+        <div class="vault-hex" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 38 38" fill="none"><polygon points="19,2 35,10.5 35,27.5 19,36 3,27.5 3,10.5" stroke="currentColor" stroke-width="2.5"/></svg>
+        </div>
+        <div>
+          <div class="vault-title" data-i18n="vaultCardTitle">Kişisel Kasa</div>
+          <div class="vault-meta" data-i18n="vaultCardMeta">Yerel · Çevrimdışı</div>
+        </div>
+      </div>
+
       <div class="sidebar-scroll">
         <div class="sidebar-section">
           <div class="sidebar-label" data-i18n="navSectionView">Kasa</div>
           <button class="nav-item active" id="nav-all">
-            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span> <span data-i18n="navAll">Tüm Kayıtlar</span>
+            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span> <span data-i18n="navAll">Tüm Kayıtlar</span><span class="nav-count" data-nav-count="all">0</span>
           </button>
           <button class="nav-item" id="nav-logins">
-            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg></span> <span data-i18n="navLogins">Girişler</span>
+            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg></span> <span data-i18n="navLogins">Girişler</span><span class="nav-count" data-nav-count="login">0</span>
           </button>
           <button class="nav-item" id="nav-cards">
-            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg></span> <span data-i18n="navCards">Kartlar</span>
+            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg></span> <span data-i18n="navCards">Kartlar</span><span class="nav-count" data-nav-count="card">0</span>
           </button>
           <button class="nav-item" id="nav-notes">
-            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span> <span data-i18n="navNotes">Güvenli Notlar</span>
+            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span> <span data-i18n="navNotes">Güvenli Notlar</span><span class="nav-count" data-nav-count="note">0</span>
           </button>
           <button class="nav-item" id="nav-ssh">
-            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span> <span data-i18n="navSshKeys">SSH Anahtarları</span>
+            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span> <span data-i18n="navSshKeys">SSH Anahtarları</span><span class="nav-count" data-nav-count="ssh_key">0</span>
           </button>
           <button class="nav-item" id="nav-passkeys">
-            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><circle cx="10" cy="8" r="4"/><path d="M4 20c0-3.3 2.7-6 6-6"/><path d="M16 14l4 4"/><path d="M20 14l-4 4"/></svg></span> <span data-i18n="navPasskeys">Passkey'ler</span>
+            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><circle cx="10" cy="8" r="4"/><path d="M4 20c0-3.3 2.7-6 6-6"/><path d="M16 14l4 4"/><path d="M20 14l-4 4"/></svg></span> <span data-i18n="navPasskeys">Passkey'ler</span><span class="nav-count" data-nav-count="passkey">0</span>
           </button>
           <button class="nav-item" id="nav-fav">
-            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span> <span data-i18n="navFav">Favoriler</span>
+            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span> <span data-i18n="navFav">Favoriler</span><span class="nav-count" data-nav-count="fav">0</span>
           </button>
           <button class="nav-item" id="nav-trash">
-            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span> <span data-i18n="navTrash">Çöp Kutusu</span>
+            <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span> <span data-i18n="navTrash">Çöp Kutusu</span><span class="nav-count" data-nav-count="trash">0</span>
           </button>
         </div>
 
@@ -124,12 +135,18 @@
           <div id="categoryNav" style="display:none; padding-left: 6px; margin-top:2px;"></div>
         </div>
 
+        <!-- TAGS (Dynamic Filter Pills) -->
+        <div class="sidebar-section" id="tagNavSection" style="display:none;">
+          <div class="sidebar-label" data-i18n="navSectionTags">Etiketler</div>
+          <div class="tag-wrap" id="tagFilters"></div>
+        </div>
+
         <div class="nav-divider"></div>
 
         <!-- TOOLS & SETTINGS -->
         <div class="sidebar-section">
           <div class="sidebar-label" data-i18n="navSectionTools">Araçlar</div>
-          <button class="nav-item" id="nav-health"><span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span> <span data-i18n="navHealth">Sağlık Raporu</span></button>
+          <button class="nav-item" id="nav-health"><span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span> <span data-i18n="navHealth">Sağlık Raporu</span><span class="nav-badge-warn" id="sideHealthBadge" style="display:none;">0</span></button>
           <button class="nav-item" id="nav-io"><span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><polyline points="17 1 21 5 17 9"/><path d="M3 5h18"/><polyline points="7 23 3 19 7 15"/><path d="M21 19H3"/></svg></span> <span data-i18n="navIO">Dışa / İçe Aktar</span></button>
           <button class="nav-item" id="nav-settings"><span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span> <span data-i18n="navSettings">Ayarlar</span><div id="navUpdateBadge" style="display:none; position:absolute; top:8px; right:12px; width:8px; height:8px; background:var(--red); border-radius:50%"></div></button>
           <!-- Hidden compatibility targets -->
@@ -137,10 +154,17 @@
         </div>
       </div>
       <div class="sidebar-bottom">
+        <button class="health-mini" id="btnSideHealthCard" type="button">
+          <div class="health-row">
+            <span class="health-title" data-i18n="sideHealthTitle">Sağlık Skoru</span>
+            <span class="health-val" id="sideHealthVal">100%</span>
+          </div>
+          <div class="health-bar"><div class="health-fill" id="sideHealthFill"></div></div>
+          <div class="health-sub" id="sideHealthSub" data-i18n="sideHealthEmpty">Henüz giriş kaydı yok</div>
+        </button>
         <button class="btn-sync-side" id="nav-sync">
           <span class="icon" id="navSyncIcon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg></span> <span id="navSyncText" data-i18n="navSync">Eşitle</span>
         </button>
-        <div class="slogan" style="text-align:center; opacity:0.35; font-family:var(--mono); font-size:10px; margin: 4px 0 2px 0; cursor:default; user-select:none; letter-spacing:0.5px;" data-i18n="slogan">Quietly secure.</div>
         <button class="btn-lock-side" id="nav-lock" data-action="lock"><span class="icon" style="margin-right:6px;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span><span data-i18n="navLock">Kilitle</span></button>
       </div>
     </div>
@@ -148,104 +172,146 @@
     <!-- MAIN CONTENT -->
     <div class="main">
 
-      <!-- passwords view -->
-      <div id="view-passwords" style="display:flex;flex-direction:column;flex:1;overflow:hidden">
-        <div class="main-header">
-          <div class="main-title" id="viewTitle" data-i18n="viewTitleAll">TÜM KAYITLAR</div>
-          <div class="spacer"></div>
-          <div class="search-wrap">
-            <span class="search-icon">⌕</span>
-            <input id="searchInp" data-i18n-placeholder="searchPh" placeholder="ara...">
+      <!-- passwords view (Pane 2: List + Pane 3: Editorial Inspector) -->
+      <div id="view-passwords" style="display:flex;flex-direction:row;flex:1;overflow:hidden">
+        <section class="pane-list" id="paneList">
+          <div class="main-header">
+            <div class="search-wrap">
+              <span class="search-icon">⌕</span>
+              <input id="searchInp" data-i18n-placeholder="searchPh" placeholder="ara...">
+              <span class="kbd" id="searchKbd" aria-hidden="true">⌘K</span>
+            </div>
+            <button class="btn-add" id="btnAddNew" data-i18n="btnNew">+ YENİ</button>
           </div>
-          <button class="btn-add" id="btnAddNew" data-i18n="btnNew">+ YENİ</button>
-        </div>
-        <!-- ADV-03: Recovery Migration Safety Warning Banner -->
-        <div id="recoveryMigrationBanner" style="display:none; margin:12px 20px 0 20px; padding:10px 14px; background:rgba(176,112,32,0.12); border:1px solid rgba(176,112,32,0.3); border-radius:6px; font-size:12px; color:var(--amber); align-items:center; justify-content:space-between; gap:12px;">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;vertical-align:middle;display:inline-block;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <span data-i18n="recoveryMigrationBannerText">Kasa şifreniz taşınabilir formata yükseltildi, ancak kurtarma anahtarınız bu cihaza bağımlı kalmaya devam ediyor.</span>
+          <div class="list-subbar" id="listSubbar">
+            <div class="list-sub-left">
+              <span class="main-title" id="viewTitle" data-i18n="viewTitleAll">TÜM KAYITLAR</span>
+              <span class="list-sub-count" id="listSubCount">(0)</span>
+            </div>
+            <div class="list-sub-controls">
+              <select class="sort-select" id="entrySortSelect" data-i18n-title="sortLabel" title="Sırala">
+                <option value="recent" data-i18n="sortRecent">Son Güncellenen</option>
+                <option value="name" data-i18n="sortName">İsim A-Z</option>
+                <option value="security" data-i18n="sortSecurity">Güvenlik</option>
+              </select>
+              <button type="button" class="btn-empty-trash" id="btnEmptyTrash" style="display:none;" data-i18n="btnEmptyTrash">Çöpü Boşalt</button>
+            </div>
           </div>
-          <button class="btn-io" id="btnBannerGoSettings" style="white-space:nowrap; padding:4px 10px; font-size:11px;" data-i18n="recoveryMigrationBannerBtn">Ayarlar'a Git</button>
-        </div>
-        <div class="pw-list-wrap" id="pwList"></div>
+          <!-- ADV-03: Recovery Migration Safety Warning Banner -->
+          <div id="recoveryMigrationBanner" style="display:none; margin:12px 20px 0 20px; padding:10px 14px; background:rgba(176,112,32,0.12); border:1px solid rgba(176,112,32,0.3); border-radius:6px; font-size:12px; color:var(--amber); align-items:center; justify-content:space-between; gap:12px;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;vertical-align:middle;display:inline-block;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <span data-i18n="recoveryMigrationBannerText">Kasa şifreniz taşınabilir formata yükseltildi, ancak kurtarma anahtarınız bu cihaza bağımlı kalmaya devam ediyor.</span>
+            </div>
+            <button class="btn-io" id="btnBannerGoSettings" style="white-space:nowrap; padding:4px 10px; font-size:11px;" data-i18n="recoveryMigrationBannerBtn">Ayarlar'a Git</button>
+          </div>
+          <div class="pw-list-wrap" id="pwList"></div>
+        </section>
+        <section class="pane-detail" id="entryDetailPane" aria-live="polite"></section>
       </div>
 
       <!-- health view -->
       <div id="view-health" style="display:none;flex:1;overflow-y:auto;padding:16px 20px;background:var(--bg)">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
-          <div class="main-title" data-i18n="healthTitle">SAĞLIK RAPORU</div>
-          <button class="btn-scan" id="scanBtn" data-i18n="healthScanBtn">⌖ Sızıntı Taraması</button>
+        <div class="ws-inner">
+          <div class="ws-head">
+            <div>
+              <div class="main-title ws-title" data-i18n="healthTitle">SAĞLIK RAPORU</div>
+              <div class="ws-sub" data-i18n="healthSubtitle">Yerel entropi analizi, parola tekrarı ve k-anonymity sızıntı kontrolü.</div>
+            </div>
+            <button class="btn-scan act-btn-atelier primary" id="scanBtn" data-i18n="healthScanBtn">⌖ Sızıntı Taraması</button>
+          </div>
+          <div class="info-box" data-i18n="healthInfoBox"><em>Gizli Tarama:</em> Şifreleriniz internete gönderilmez. Sızıntı kontrolü şifrelerinizi paylaşmadan tamamen bu cihazda güvenle yapılır.</div>
+          <div class="health-grid" id="healthGrid"></div>
+          <div id="hibpResults"></div>
+          <div id="healthDetails"></div>
         </div>
-        <div class="info-box" data-i18n="healthInfoBox"><em>Gizli Tarama:</em> Şifreleriniz internete gönderilmez. Sızıntı kontrolü şifrelerinizi paylaşmadan tamamen bu cihazda güvenle yapılır.</div>
-        <div class="health-grid" id="healthGrid"></div>
-        <div id="hibpResults"></div>
-        <div id="healthDetails"></div>
       </div>
 
       <!-- security info view -->
       <div id="view-security" style="display:none;padding:16px 20px;background:var(--bg);overflow-y:auto;flex:1;min-height:0;box-sizing:border-box;">
-        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
-          <button class="btn-sub-back" id="btnBackFromSec" style="background:transparent;border:1px solid var(--b);color:var(--mu);padding:4px 10px;border-radius:4px;cursor:pointer;font-family:var(--mono);font-size:11px;" data-i18n="btnBackToSettings">← Ayarlara Dön</button>
-          <div class="main-title" data-i18n="securityTitle">GÜVENLİK BİLGİSİ</div>
+        <div class="ws-inner">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+            <button class="btn-sub-back" id="btnBackFromSec" style="background:transparent;border:1px solid var(--b);color:var(--mu);padding:4px 10px;border-radius:4px;cursor:pointer;font-family:var(--mono);font-size:11px;" data-i18n="btnBackToSettings">← Ayarlara Dön</button>
+            <div class="main-title" data-i18n="securityTitle">GÜVENLİK BİLGİSİ</div>
+          </div>
+          <div class="sec-grid" id="secGrid"></div>
+          <div class="info-box" style="margin-top:0" data-i18n="securityInfoBox">Tüm şifreleme işlemleri cihazınızın güvenli sistem katmanında yapılır. Şifreleriniz hiçbir zaman buluta veya dış sunuculara gönderilmez.</div>
         </div>
-        <div class="sec-grid" id="secGrid"></div>
-        <div class="info-box" style="margin-top:0" data-i18n="securityInfoBox">Tüm şifreleme işlemleri cihazınızın güvenli sistem katmanında yapılır. Şifreleriniz hiçbir zaman buluta veya dış sunuculara gönderilmez.</div>
       </div>
 
       <!-- io view -->
       <div id="view-io" style="display:none;padding:16px 20px;background:var(--bg);overflow-y:auto;flex:1;min-height:0">
-        <div class="main-title" style="margin-bottom:14px" data-i18n="ioTitle">DIŞA / İÇE AKTAR</div>
-        <div class="io-grid">
-          <div class="io-card" style="border-color:rgba(90,154,110,0.35);">
-            <div class="io-title" style="color:var(--ac)" data-i18n="ioExportEncTitle">↑ Şifreli Kasa Yedeği (.fuin)</div>
-            <div class="io-sub" data-i18n="ioExportEncSub">Tüm kasanızı Ana Şifrenizle korunan güvenli dosya olarak yedekleyin (Önerilen).</div>
-            <button class="btn-io pri" id="btnExportEncrypted" data-i18n="ioExportEncBtn">Şifreli Yedek İndir</button>
+        <div class="ws-inner">
+          <div class="ws-head">
+            <div>
+              <div class="main-title ws-title" data-i18n="ioTitle">DIŞA / İÇE AKTAR</div>
+              <div class="ws-sub" data-i18n="ioSubtitle">Şifreli .fuin yedeği oluşturun veya KeePass (.kdbx), Bitwarden, 1Password ve Chrome verilerini aktarın.</div>
+            </div>
           </div>
-          <div class="io-card" style="border-color:rgba(90,154,110,0.35);">
-            <div class="io-title" style="color:var(--ac)" data-i18n="ioImportEncTitle">↓ Şifreli Yedek Geri Yükle (.fuin / .bak)</div>
-            <div class="io-sub" data-i18n="ioImportEncSub">Daha önce aldığınız .fuin veya otomatik .bak yedeğini güvenle geri yükleyin.</div>
-            <button class="btn-io pri" id="btnImportEncrypted" data-i18n="ioImportEncBtn">Şifreli Yedek Seç</button>
+          <div class="io-grid">
+            <div class="io-card sage-accent">
+              <div class="io-title">
+                <span data-i18n="ioCardFuinTitle">Şifreli .fuin Yedek</span>
+                <span class="atelier-pill pill-sage" data-i18n="ioBadgeRecommended">ÖNERİLEN</span>
+              </div>
+              <div class="io-sub" data-i18n="ioExportEncSub">Tüm kasanızı Ana Şifrenizle korunan güvenli dosya olarak yedekleyin (Önerilen).</div>
+              <div class="io-actions">
+                <button class="btn-io pri" id="btnExportEncrypted" data-i18n="ioExportEncBtn">Şifreli Yedek İndir</button>
+                <button class="btn-io" id="btnImportEncrypted" data-i18n="ioImportEncBtn">Şifreli Yedek Seç</button>
+              </div>
+            </div>
+            <div class="io-card amber-accent">
+              <div class="io-title">
+                <span data-i18n="ioCardKdbxTitle">KeePass (.kdbx 4.0)</span>
+                <span class="atelier-pill pill-amber" data-i18n="ioBadgeStandard">STANDART</span>
+              </div>
+              <div class="io-sub" data-i18n="ioExportKdbxSub">Kasanızı açık standart KDBX 4.0 (KeePassXC uyumlu) şifreli veritabanı olarak kaydedin.</div>
+              <div class="io-actions">
+                <button class="btn-io" id="btnExportKdbx" data-i18n="ioExportKdbxBtn">KDBX İndir</button>
+                <button class="btn-io" id="btnImportKdbx" data-i18n="ioImportKdbxBtn">KDBX Seç</button>
+              </div>
+            </div>
+            <div class="io-card io-card-full">
+              <div class="io-title">
+                <span data-i18n="ioCardPlainTitle">JSON &amp; CSV İçe / Dışa Aktarım</span>
+                <span class="pill-row">
+                  <span class="atelier-pill pill-mu">Bitwarden</span>
+                  <span class="atelier-pill pill-mu">1Password</span>
+                  <span class="atelier-pill pill-mu">Chrome CSV</span>
+                  <span class="atelier-pill pill-mu">LastPass</span>
+                </span>
+              </div>
+              <div class="io-sub" data-i18n="ioCardPlainSub">Diğer şifre yöneticilerinden tek seferde geçiş yapın veya düz metin yedeği oluşturun.</div>
+              <div class="io-actions">
+                <button class="btn-io" id="btnImportJSON" data-i18n="ioImportJsonBtn">JSON Seç</button>
+                <button class="btn-io" id="btnImportCSV" data-i18n="ioImportCsvBtn">CSV Seç</button>
+                <button class="btn-io" id="btnExportJSON" data-i18n="ioExportJsonBtn">JSON İndir</button>
+                <button class="btn-io" id="btnExportCSV" data-i18n="ioExportCsvBtn">CSV İndir</button>
+              </div>
+            </div>
           </div>
-          <div class="io-card" style="border-color:rgba(90,154,110,0.22);">
-            <div class="io-title" style="color:var(--ac2)" data-i18n="ioExportKdbxTitle">↑ KeePass Dışa Aktar (.kdbx)</div>
-            <div class="io-sub" data-i18n="ioExportKdbxSub">Kasanızı açık standart KDBX 4.0 (KeePassXC uyumlu) şifreli veritabanı olarak kaydedin.</div>
-            <button class="btn-io" id="btnExportKdbx" data-i18n="ioExportKdbxBtn">KDBX İndir</button>
-          </div>
-          <div class="io-card" style="border-color:rgba(90,154,110,0.22);">
-            <div class="io-title" style="color:var(--ac2)" data-i18n="ioImportKdbxTitle">↓ KeePass İçe Aktar (.kdbx)</div>
-            <div class="io-sub" data-i18n="ioImportKdbxSub">KeePassXC / KeePass 2.x (.kdbx 4.x) veritabanınızı şifresiyle kayıpsız içe aktarın.</div>
-            <button class="btn-io" id="btnImportKdbx" data-i18n="ioImportKdbxBtn">KDBX Seç</button>
-          </div>
-          <div class="io-card">
-            <div class="io-title" data-i18n="ioExportJsonTitle">↑ JSON Dışa Aktar</div>
-            <div class="io-sub" data-i18n="ioExportJsonSub">Tüm kayıtları JSON formatında kaydedin.</div>
-            <button class="btn-io" id="btnExportJSON" data-i18n="ioExportJsonBtn">JSON İndir</button>
-          </div>
-          <div class="io-card">
-            <div class="io-title" data-i18n="ioExportCsvTitle">↑ CSV Dışa Aktar</div>
-            <div class="io-sub" data-i18n="ioExportCsvSub">Tüm kayıtları CSV olarak kaydedin.</div>
-            <button class="btn-io" id="btnExportCSV" data-i18n="ioExportCsvBtn">CSV İndir</button>
-          </div>
-          <div class="io-card">
-            <div class="io-title" data-i18n="ioImportJsonTitle">↓ JSON İçe Aktar</div>
-            <div class="io-sub" data-i18n="ioImportJsonSub">Önceki Fuin yedeğini geri yükleyin.</div>
-            <button class="btn-io" id="btnImportJSON" data-i18n="ioImportJsonBtn">JSON Seç</button>
-          </div>
-          <div class="io-card">
-            <div class="io-title" data-i18n="ioImportCsvTitle">↓ CSV İçe Aktar</div>
-            <div class="io-sub" data-i18n="ioImportCsvSub">site, username, password sütunlu CSV.</div>
-            <button class="btn-io" id="btnImportCSV" data-i18n="ioImportCsvBtn">CSV Seç</button>
-          </div>
+          <div class="warn-box" data-i18n="ioWarnBox">⚠ Dışa aktarılan dosyalar şifresiz düz metin içerir. Güvenli bir konumda saklayın.</div>
         </div>
-        <div class="warn-box" data-i18n="ioWarnBox">⚠ Dışa aktarılan dosyalar şifresiz düz metin içerir. Güvenli bir konumda saklayın.</div>
       </div>
       
       <!-- settings view -->
       <div id="view-settings" class="settings-view" style="display:none;">
-        <div class="main-title settings-page-title" data-i18n="navSettings">AYARLAR</div>
+        <div class="ws-inner">
+        <div class="ws-head">
+          <div>
+            <div class="main-title settings-page-title ws-title" data-i18n="navSettings">AYARLAR</div>
+            <div class="ws-sub" data-i18n="settingsSubtitle">Kasa güvenliği, LAN P2P cihaz eşleştirme, SSH Agent ve yerel yedekleme tercihleri.</div>
+          </div>
+        </div>
+        <nav class="sticky-nav" id="settingsJumpNav">
+          <button type="button" class="jump-pill active" data-target="set-sec-vault" data-i18n="settingsJumpVault">Kasa &amp; Güvenlik</button>
+          <button type="button" class="jump-pill" data-target="set-sec-dev" data-i18n="settingsJumpDevices">Cihazlar &amp; Tarayıcı</button>
+          <button type="button" class="jump-pill" data-target="set-sec-sys" data-i18n="settingsJumpSystem">Yedekleme &amp; Sistem</button>
+          <button type="button" class="jump-pill" data-target="set-sec-crypto" data-i18n="settingsJumpCrypto">Kriptografi &amp; Mimari</button>
+        </nav>
 
         <!-- 1. VAULT & ACCESS -->
-        <div class="settings-section-title" data-i18n="settingVaultSectionTitle">KASA &amp; GÜVENLİK</div>
+        <div class="settings-section-title" id="set-sec-vault" data-i18n="settingVaultSectionTitle">KASA &amp; GÜVENLİK</div>
         <div class="settings-stack">
           <div class="io-card" id="autoLockCard">
             <div class="settings-card-head-group">
@@ -326,7 +392,7 @@
         </div>
 
         <!-- 2. DEVICES & BROWSER -->
-        <div class="settings-section-title" data-i18n="settingConnDevicesTitle">CİHAZLAR &amp; TARAYICI</div>
+        <div class="settings-section-title" id="set-sec-dev" data-i18n="settingConnDevicesTitle">CİHAZLAR &amp; TARAYICI</div>
         <div class="settings-stack">
           <!-- Paired Mobile Devices & LAN Sync Card (R1) -->
           <div class="io-card" id="pairedDevicesCard">
@@ -433,7 +499,7 @@
         </div>
 
         <!-- 3. BACKUPS & SYSTEM -->
-        <div class="settings-section-title" data-i18n="sysTitle">YEDEKLEME &amp; SİSTEM</div>
+        <div class="settings-section-title" id="set-sec-sys" data-i18n="sysTitle">YEDEKLEME &amp; SİSTEM</div>
         <div class="settings-stack">
           <div class="io-card">
             <div class="settings-card-head-group">
@@ -495,7 +561,7 @@
         </div>
 
         <!-- 4. CRYPTOGRAPHY & ARCHITECTURE -->
-        <div class="settings-section-title" data-i18n="settingSecuritySectionTitle">KRİPTOGRAFİ &amp; MİMARİ</div>
+        <div class="settings-section-title" id="set-sec-crypto" data-i18n="settingSecuritySectionTitle">KRİPTOGRAFİ &amp; MİMARİ</div>
         <div class="settings-stack">
           <div class="io-card settings-quiet-card" id="securityInfoCard">
             <details class="quiet-details" id="securityQuietDetails">
@@ -553,6 +619,7 @@
             </div>
           </div>
         </div>
+        </div>
       </div>
 
     </div>
@@ -561,10 +628,10 @@
 
 <!-- ADD / EDIT MODAL -->
 <div class="overlay" id="addOverlay">
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="addModalTitle">
     <div class="modal-head">
       <div class="modal-title" id="addModalTitle" data-i18n="modalNewEntry">YENİ KAYIT</div>
-      <button class="modal-close" id="btnCloseAddModal">✕</button>
+      <button class="modal-close" id="btnCloseAddModal" aria-label="Kapat">✕</button>
     </div>
     <div class="modal-body">
       <!-- TYPE SELECTOR -->
@@ -790,10 +857,10 @@
 
 <!-- 2FA MODAL -->
 <div class="overlay" id="totpOverlay">
-  <div class="modal" style="max-width:320px">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="totpSiteName" style="max-width:320px">
     <div class="modal-head">
       <div class="modal-title" id="totpSiteName" data-i18n="totpModalTitle">2FA KODU</div>
-      <button class="modal-close" id="btnCloseTOTP">✕</button>
+      <button class="modal-close" id="btnCloseTOTP" aria-label="Kapat">✕</button>
     </div>
     <div class="modal-body">
       <div class="totp-code" id="totpCode">--- ---</div>
@@ -805,7 +872,7 @@
 
 <!-- RECOVERY KEY MODAL -->
 <div class="overlay" id="recoveryOverlay">
-  <div class="modal" style="max-width:420px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:420px">
     <div class="modal-head">
       <div class="modal-title" data-i18n="recoveryTitle">KURTARMA ANAHTARI</div>
     </div>
@@ -826,10 +893,10 @@
 
 <!-- FORGOT PASSWORD MODAL -->
 <div class="overlay" id="forgotOverlay">
-  <div class="modal" style="max-width:420px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:420px">
     <div class="modal-head">
       <div class="modal-title" data-i18n="forgotTitle">ŞİFRE SIFIRLAMA</div>
-      <button class="modal-close" id="btnCloseForgot">✕</button>
+      <button class="modal-close" id="btnCloseForgot" aria-label="Kapat">✕</button>
     </div>
     <div class="modal-body">
       <div style="font-family:var(--mono);font-size:12px;color:var(--mu);line-height:1.8" data-i18n="forgotBody">Kurtarma anahtarınızı girin, ardından yeni şifre belirleyin.</div>
@@ -841,7 +908,7 @@
         <label data-i18n="forgotNewPwLabel">Yeni Ana Şifre</label>
         <div class="inp-wrap">
           <input class="fi" id="newPwInp" type="password" data-i18n-placeholder="forgotNewPwPh" placeholder="yeni şifreniz...">
-          <button class="eye-btn" id="btnEyeNewPw">●</button>
+          <button class="eye-btn" id="btnEyeNewPw" aria-label="Şifreyi göster/gizle">●</button>
         </div>
       </div>
       <div class="forgot-msg" id="forgotMsg"></div>
@@ -855,10 +922,10 @@
 
 <!-- HARD RESET MODAL -->
 <div class="overlay" id="hardResetOverlay">
-  <div class="modal" style="max-width:400px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:400px">
     <div class="modal-head">
       <div class="modal-title" style="color:var(--red)" data-i18n="hardResetTitle">⚠ UYARI: TAM SIFIRLAMA</div>
-      <button class="modal-close" id="btnCloseHardReset">✕</button>
+      <button class="modal-close" id="btnCloseHardReset" aria-label="Kapat">✕</button>
     </div>
     <div class="modal-body">
       <div style="font-family:var(--mono);font-size:12px;color:var(--mu);line-height:1.9;padding:10px 14px;background:rgba(160,52,42,.07);border:1px solid rgba(160,52,42,.2);border-radius:1px">
@@ -880,13 +947,13 @@
 
 <!-- REPROMPT MODAL -->
 <div class="overlay" id="repromptOverlay">
-  <div class="modal" style="max-width:380px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:380px">
     <div class="modal-head">
       <div class="modal-title" style="display:flex;align-items:center;gap:6px;">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ac)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         <span data-i18n="repromptModalTitle">ANA ŞİFRE DOĞRULAMASI</span>
       </div>
-      <button class="modal-close" id="btnCloseReprompt">✕</button>
+      <button class="modal-close" id="btnCloseReprompt" aria-label="Kapat">✕</button>
     </div>
     <div class="modal-body">
       <div style="font-family:var(--mono);font-size:12px;color:var(--mu);line-height:1.6;margin-bottom:12px;" data-i18n="repromptModalDesc">Bu kayıt yüksek güvenliklidir. Devam etmek için lütfen Ana Şifrenizi girin.</div>
@@ -895,7 +962,7 @@
         <div class="pw-row">
           <input class="fi" id="repromptPwInp" type="password" placeholder="••••••••">
           <div class="pw-row-btns">
-            <button class="icon-btn" id="btnEyeReprompt" type="button">●</button>
+            <button class="icon-btn" id="btnEyeReprompt" type="button" aria-label="Şifreyi göster/gizle">●</button>
           </div>
         </div>
       </div>
@@ -910,10 +977,10 @@
 
 <!-- PASSWORD HISTORY MODAL -->
 <div class="overlay" id="pwHistoryOverlay">
-  <div class="modal" style="max-width:420px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:420px">
     <div class="modal-head">
       <div class="modal-title" data-i18n="pwHistoryTitle">ŞİFRE GEÇMİŞİ</div>
-      <button class="modal-close" id="btnClosePwHistory">✕</button>
+      <button class="modal-close" id="btnClosePwHistory" aria-label="Kapat">✕</button>
     </div>
     <div class="modal-body">
       <div id="pwHistoryList" style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto;"></div>
@@ -927,7 +994,7 @@
 
 <!-- AUTO-LOCK WARNING MODAL (Faz 2) -->
 <div class="overlay" id="autoLockOverlay">
-  <div class="modal" style="max-width:340px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:340px">
     <div class="modal-head">
       <div class="modal-title" style="color:var(--amber)" data-i18n="autoLockTitle">⏱ HAREKETSİZLİK UYARISI</div>
     </div>
@@ -944,7 +1011,7 @@
 
 <!-- EKLENTİ İZİN MODALI -->
 <div class="overlay" id="extRevealOverlay">
-  <div class="modal" style="max-width:360px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:360px">
     <div class="modal-head">
       <div class="modal-title" style="color:var(--ac)" data-i18n="extReqTitle">⬡ TARAYICI EKLENTİSİ İSTEĞİ</div>
     </div>
@@ -966,13 +1033,13 @@
 
 <!-- WHAT'S NEW / CHANGELOG MODAL -->
 <div class="overlay" id="whatsNewOverlay">
-  <div class="modal whatsnew-modal">
+  <div class="modal whatsnew-modal" role="dialog" aria-modal="true">
     <div class="modal-head">
       <div class="modal-title" style="display:flex;align-items:center;gap:8px;">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ac)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
         <span data-i18n="whatsNewModalTitle">NELER YENİ?</span>
       </div>
-      <button class="modal-close" id="btnCloseWhatsNew">✕</button>
+      <button class="modal-close" id="btnCloseWhatsNew" aria-label="Kapat">✕</button>
     </div>
     <!-- Sticky Version Selector Bar -->
     <div class="whatsnew-tabs-bar">
@@ -997,7 +1064,7 @@
 
 <!-- AIR-GAP SYNC MODAL (RETIRED) -->
 <div class="overlay" id="syncOverlay" style="display:none !important;">
-  <div class="modal sync-modal">
+  <div class="modal sync-modal" role="dialog" aria-modal="true">
     <!-- TITLEBAR -->
     <div class="sync-titlebar">
       <div style="display:flex;align-items:center;gap:10px">
@@ -1009,7 +1076,7 @@
         </div>
         <div class="crypto-badge" id="syncBadge" data-i18n="syncKeyActive">SyncKey Aktif</div>
       </div>
-      <button class="sync-close" id="btnCloseSync" title="Kapat" data-i18n-title="btnClose">
+      <button class="sync-close" id="btnCloseSync" title="Kapat" data-i18n-title="btnClose" aria-label="Kapat">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -1086,8 +1153,8 @@
 
 <!-- STATIC PAIRING QR MODAL (R1) -->
 <div class="overlay" id="pairOverlay">
-  <div class="modal pair-modal">
-    <button class="lan-modal-close" id="btnClosePairModal" title="Kapat" data-i18n-title="btnClose">
+  <div class="modal pair-modal" role="dialog" aria-modal="true">
+    <button class="lan-modal-close" id="btnClosePairModal" title="Kapat" data-i18n-title="btnClose" aria-label="Kapat">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
 
@@ -1129,8 +1196,8 @@
 
 <!-- LAN SYNC WAITING MODAL (R2) -->
 <div class="overlay" id="lanSyncOverlay">
-  <div class="modal lan-sync-modal">
-    <button class="lan-modal-close" id="btnCloseLanSync" title="Kapat" data-i18n-title="btnClose">
+  <div class="modal lan-sync-modal" role="dialog" aria-modal="true">
+    <button class="lan-modal-close" id="btnCloseLanSync" title="Kapat" data-i18n-title="btnClose" aria-label="Kapat">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
 
@@ -1197,18 +1264,20 @@
 <script src="modules/changelogData.js"></script>
 <script src="modules/whatsNewController.js"></script>
 <script src="modules/backupController.js"></script>
+<script src="modules/atelierInspector.js"></script>
   <!-- Generator Modal (Zen Design) -->
   <div class="overlay" id="genOverlay">
-    <div class="modal zen-modal" style="width: 380px;">
+    <div class="modal zen-modal" role="dialog" aria-modal="true" style="width: 380px;">
       <div class="modal-head">
         <div class="modal-title" data-i18n="genTitle">GELİŞMİŞ ŞİFRE ÜRETİCİ</div>
-        <button class="modal-close" id="btnGenAdvCloseTop">✕</button>
+        <button class="modal-close" id="btnGenAdvCloseTop" aria-label="Kapat">✕</button>
       </div>
       <div class="modal-body zen-body">
         
         <!-- Bölüm 1: Hero Şifre Alanı -->
         <div class="gen-pw-display zen-hero">
-          <input type="text" id="genPwResult" class="gen-pw-text" readonly>
+          <div id="genPwDisplay" class="gen-pw-text gen-pw-colored" aria-live="polite"></div>
+          <input type="hidden" id="genPwResult">
           <div class="gen-pw-actions">
             <button class="gen-pw-btn" id="btnGenAdvCopy" data-i18n-title="btnCopy" title="Kopyala">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
@@ -1280,10 +1349,10 @@
   
 <!-- VERIFY RECOVERY KEY MODAL -->
 <div class="overlay" id="verifyRecoveryOverlay">
-  <div class="modal" style="max-width:460px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:460px">
     <div class="modal-head">
       <div class="modal-title" data-i18n="verifyRecoveryModalTitle">KURTARMA ANAHTARI DOĞRULAMA</div>
-      <button class="modal-close" id="btnCloseVerifyRecovery">✕</button>
+      <button class="modal-close" id="btnCloseVerifyRecovery" aria-label="Kapat">✕</button>
     </div>
     <div class="modal-body" style="gap:16px">
       <div class="verify-modal-desc" data-i18n="verifyRecoveryModalDesc">Not ettiğiniz 32 karakterlik kurtarma anahtarını girerek doğruluğunu test edin. Bu işlem şifrenizi değiştirmez.</div>
@@ -1302,10 +1371,10 @@
 
 <!-- CHANGE MASTER PASSWORD MODAL -->
 <div class="overlay" id="changePwOverlay">
-  <div class="modal" style="max-width:460px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:460px">
     <div class="modal-head">
       <div class="modal-title" data-i18n="changePwModalTitle">ANA ŞİFREYİ DEĞİŞTİR</div>
-      <button class="modal-close" id="btnCloseChangePw" type="button">✕</button>
+      <button class="modal-close" id="btnCloseChangePw" type="button" aria-label="Kapat">✕</button>
     </div>
     <div class="modal-body" style="gap:16px">
       <div class="verify-modal-desc" data-i18n="changePwModalDesc">Mevcut ana şifrenizi doğrulayın ve yeni bir ana şifre belirleyin. Tüm kasa kayıtlarınız, Touch ID kaydınız ve kurtarma anahtarınız güvenle güncellenir.</div>
@@ -1313,21 +1382,21 @@
         <label for="curPwInp" data-i18n="changePwCurrentLabel">Mevcut Ana Şifre</label>
         <div class="inp-wrap">
           <input class="fi" id="curPwInp" type="password" data-i18n-placeholder="changePwCurrentPh" placeholder="mevcut ana şifreniz..." autocomplete="off">
-          <button class="eye-btn" id="btnEyeCurPw" type="button" data-i18n-title="showPwTitle" title="Göster">●</button>
+          <button class="eye-btn" id="btnEyeCurPw" type="button" data-i18n-title="showPwTitle" title="Göster" aria-label="Şifreyi göster/gizle">●</button>
         </div>
       </div>
       <div class="fg" style="gap:8px">
         <label for="newMasterPwInp" data-i18n="changePwNewLabel">Yeni Ana Şifre</label>
         <div class="inp-wrap">
           <input class="fi" id="newMasterPwInp" type="password" data-i18n-placeholder="changePwNewPh" placeholder="en az 8 karakter..." autocomplete="off">
-          <button class="eye-btn" id="btnEyeNewMasterPw" type="button" data-i18n-title="showPwTitle" title="Göster">●</button>
+          <button class="eye-btn" id="btnEyeNewMasterPw" type="button" data-i18n-title="showPwTitle" title="Göster" aria-label="Şifreyi göster/gizle">●</button>
         </div>
       </div>
       <div class="fg" style="gap:8px">
         <label for="newMasterPwConfirmInp" data-i18n="changePwConfirmLabel">Yeni Ana Şifre (Tekrar)</label>
         <div class="inp-wrap">
           <input class="fi" id="newMasterPwConfirmInp" type="password" data-i18n-placeholder="changePwConfirmPh" placeholder="yeni şifrenizi tekrar girin..." autocomplete="off">
-          <button class="eye-btn" id="btnEyeConfirmMasterPw" type="button" data-i18n-title="showPwTitle" title="Göster">●</button>
+          <button class="eye-btn" id="btnEyeConfirmMasterPw" type="button" data-i18n-title="showPwTitle" title="Göster" aria-label="Şifreyi göster/gizle">●</button>
         </div>
       </div>
       <div class="forgot-msg" id="changePwMsg" style="display:none"></div>
@@ -1341,10 +1410,10 @@
 
 <!-- AUTOMATIC BACKUP HISTORY & RESTORE MODAL -->
 <div class="overlay" id="backupHistoryOverlay">
-  <div class="modal" style="max-width:540px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:540px">
     <div class="modal-head">
       <div class="modal-title" data-i18n="backupHistoryModalTitle">OTOMATİK YEDEKLER & GERİ YÜKLEME</div>
-      <button class="modal-close" id="btnCloseBackupHistory">✕</button>
+      <button class="modal-close" id="btnCloseBackupHistory" aria-label="Kapat">✕</button>
     </div>
     <div class="modal-body" style="gap:12px">
       <div class="verify-modal-desc" data-i18n="backupHistoryModalDesc">Fuin, sunucusuz veri koruması için her değişiklikte kasanızın şifreli yedeğini alır ve bütünlüğünü (SHA-256) doğrular.</div>
@@ -1360,10 +1429,10 @@
 
 <!-- Sync Password Modal -->
 <div id="overlaySyncPass" class="overlay" style="display:none;z-index:9999;">
-  <div class="modal" style="max-width:380px">
+  <div class="modal" role="dialog" aria-modal="true" style="max-width:380px">
     <div class="modal-head">
       <div class="modal-title" style="color:var(--ac)" data-i18n="syncPassModalTitle">SENKRONİZASYON ŞİFRESİ</div>
-      <button class="modal-close" id="btnCloseSyncPass">✕</button>
+      <button class="modal-close" id="btnCloseSyncPass" aria-label="Kapat">✕</button>
     </div>
     <div class="modal-body">
       <div id="syncPassPairedSection" style="display:none;margin-bottom:14px;padding:12px;background:var(--card);border:1px solid var(--b);border-radius:4px;">
@@ -1381,7 +1450,7 @@
         <div class="pw-row">
           <input class="fi" type="password" id="syncPasswordInput" placeholder="En az 10 karakter..." data-i18n-placeholder="syncPassPh" autocomplete="off" />
           <div class="pw-row-btns">
-            <button class="icon-btn" type="button" id="btnEyeSyncPass" data-i18n-title="showPwTitle" title="Göster">●</button>
+            <button class="icon-btn" type="button" id="btnEyeSyncPass" data-i18n-title="showPwTitle" title="Göster" aria-label="Şifreyi göster/gizle">●</button>
           </div>
         </div>
       </div>

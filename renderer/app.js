@@ -438,7 +438,7 @@ function lock() {
     try { pendingRepromptCancel(); } catch {}
   }
   if (typeof _lastGenRes !== 'undefined') _lastGenRes = null;
-  ['recoveryKeyDisplay','totpCode','totpSiteName','verifyRecoveryMsg','repromptMsg','changePwMsg'].forEach(id => {
+  ['recoveryKeyDisplay','totpCode','totpSiteName','verifyRecoveryMsg','repromptMsg','changePwMsg','genPwDisplay'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
       el.textContent = '';
@@ -500,6 +500,9 @@ function lock() {
   editId=null;
   document.getElementById('masterInp').value='';
   closeTOTPTimer();
+  if (window.FuinAtelierInspector && typeof window.FuinAtelierInspector.clearOnLock === 'function') {
+    window.FuinAtelierInspector.clearOnLock();
+  }
   try { if (api?.cancelClipboardClear) api.cancelClipboardClear(); } catch {}
   try { if (api?.setUnlockState) api.setUnlockState(false); } catch {}
   initTouchId();
@@ -1049,12 +1052,14 @@ function deduceCategory(domain) {
 
 function highlightSavedCard(entryId) {
   curView = 'all';
+  if (window.FuinAtelierInspector?.setActiveTag) window.FuinAtelierInspector.setActiveTag(null);
   const searchInp = document.getElementById('searchInp');
   if (searchInp) searchInp.value = '';
-  document.querySelectorAll('.cat-item').forEach(el => el.classList.remove('active'));
-  document.querySelector('.cat-item[data-view="all"]')?.classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+  document.getElementById('nav-all')?.classList.add('active');
   const viewTitle = document.getElementById('viewTitle');
   if (viewTitle) viewTitle.textContent = t('viewTitleAll');
+  if (window.FuinAtelierInspector?.selectEntry) window.FuinAtelierInspector.selectEntry(entryId);
 
   renderList().then(() => {
     setTimeout(() => {
@@ -1062,10 +1067,8 @@ function highlightSavedCard(entryId) {
       if (cardEl) {
         cardEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         cardEl.style.borderColor = 'var(--ac)';
-        cardEl.style.boxShadow = '0 0 12px rgba(90, 154, 110, 0.4)';
         setTimeout(() => {
           cardEl.style.borderColor = '';
-          cardEl.style.boxShadow = '';
         }, 2500);
       }
     }, 80);
@@ -1481,8 +1484,11 @@ function renderCategoryNav() {
 }
 
 // ── VIEWS ─────────────────────────────────────────────────────────
-function setView(v, btn) {
+function setView(v, btn, keepTag = false) {
   curView = v;
+  if (!keepTag && window.FuinAtelierInspector?.setActiveTag) {
+    window.FuinAtelierInspector.setActiveTag(null);
+  }
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   const targetBtn = btn || (v === 'settings' || v === 'security' ? document.getElementById('nav-settings') : (v === 'io' ? document.getElementById('nav-io') : (v === 'health' ? document.getElementById('nav-health') : null)));
   if (targetBtn) targetBtn.classList.add('active');
@@ -1510,12 +1516,16 @@ function setView(v, btn) {
     document.getElementById('viewTitle').textContent = catLabel(v.slice(4)).toUpperCase();
     renderList();
   } else if (v==='health') {
+    window.FuinAtelierInspector?.stopLiveTotp?.();
     document.getElementById('view-health').style.display='block'; renderHealth();
   } else if (v==='security') {
+    window.FuinAtelierInspector?.stopLiveTotp?.();
     document.getElementById('view-security').style.display='block'; renderSecurity();
   } else if (v==='io') {
+    window.FuinAtelierInspector?.stopLiveTotp?.();
     document.getElementById('view-io').style.display='block';
   } else if (v==='settings') {
+    window.FuinAtelierInspector?.stopLiveTotp?.();
     document.getElementById('view-settings').style.display='block';
     loadSyncSettings();
     updateExtStatusUI();
@@ -1586,6 +1596,8 @@ async function getScore(pw) {
 // ── RENDER LIST ───────────────────────────────────────────────────
 async function renderList() {
   const q = document.getElementById('searchInp').value.toLowerCase();
+  const inspector = window.FuinAtelierInspector;
+  const activeTag = inspector?.getActiveTag?.();
   let list = entries;
   if (curView === 'trash') {
     list = list.filter(e => e.isDeleted);
@@ -1594,6 +1606,9 @@ async function renderList() {
     if (curView==='fav') list = list.filter(e=>e.fav);
     else if (curView.startsWith('cat:')) { const cat=canonicalCategory(curView.slice(4)); list = list.filter(e=>canonicalCategory(e.category||(e.type==='card'?'Finans':'Diğer'))===cat); }
     else if (curView.startsWith('type:')) { const type=curView.slice(5); list = list.filter(e=>(e.type||'login')===type); }
+    if (activeTag) {
+      list = list.filter(e => Array.isArray(e.tags) && e.tags.some(tg => String(tg).trim() === activeTag));
+    }
   }
   if (q) {
     const tagQ = q.startsWith('#') ? q.slice(1) : q;
@@ -1617,27 +1632,135 @@ async function renderList() {
     });
   }
 
+  const scorePairs = await Promise.all(list.map(async e => {
+    if (e.type && e.type !== 'login') return [e.id, 4];
+    if (e.password && typeof e.password === 'object') {
+      const cached = _pwScoreCache.get(e.password);
+      if (typeof cached === 'number') return [e.id, cached];
+      const computed = await getScore(await memDecrypt(e.password));
+      _pwScoreCache.set(e.password, computed);
+      return [e.id, computed];
+    }
+    return [e.id, await getScore(await memDecrypt(e.password))];
+  }));
+  const scoreMap = new Map(scorePairs);
+
+  const sortMode = inspector?.getSortMode?.() || 'recent';
+  const lang = document.documentElement.lang === 'en' ? 'en' : 'tr';
+  if (sortMode === 'name') {
+    list = [...list].sort((a, b) => String(a.site || '').localeCompare(String(b.site || ''), lang));
+  } else if (sortMode === 'security') {
+    const secRank = (item) => {
+      if ((!item.type || item.type === 'login') && (scoreMap.get(item.id) ?? 4) <= 1) return 0;
+      if (item.url && typeof item.url === 'string' && /^http:\/\//i.test(item.url.trim())) return 1;
+      return 2;
+    };
+    list = [...list].sort((a, b) => {
+      const diff = secRank(a) - secRank(b);
+      if (diff !== 0) return diff;
+      return (b.updatedAt || b.updated || b.createdAt || 0) - (a.updatedAt || a.updated || a.createdAt || 0);
+    });
+  } else {
+    list = [...list].sort((a, b) => (b.updatedAt || b.updated || b.createdAt || 0) - (a.updatedAt || a.updated || a.createdAt || 0));
+  }
+
   const wrap = document.getElementById('pwList');
   if (!list.length) {
     wrap.innerHTML=`<div class="empty">
       <div class="empty-icon">◉</div>
       <div class="empty-txt">${entries.length?t('emptyNoResults'):t('emptyNoEntries')}</div>
       <div class="empty-sub">${entries.length?'':t('emptyStartHint')}</div>
-    </div>`; return;
+    </div>`;
+    inspector?.updateSidebarState?.(scoreMap);
+    inspector?.renderSubbar?.([]);
+    inspector?.renderDetail?.([]);
+    return;
   }
 
-  const scores = await Promise.all(list.map(async e => {
-    if (e.type && e.type !== 'login') return 4;
-    if (e.password && typeof e.password === 'object') {
-      const cached = _pwScoreCache.get(e.password);
-      if (typeof cached === 'number') return cached;
-      const computed = await getScore(await memDecrypt(e.password));
-      _pwScoreCache.set(e.password, computed);
-      return computed;
-    }
-    return getScore(await memDecrypt(e.password));
-  }));
+  const currentSelectedId = inspector?.getSelectedId?.();
+  const activeSelectedId = list.some(x => x.id === currentSelectedId) ? currentSelectedId : list[0].id;
+  const scores = list.map(e => scoreMap.get(e.id) ?? 4);
   const dotClass = s => s>=3?'strong':s>=2?'medium':'weak';
+
+  if (inspector && document.body.classList.contains('layout-atelier')) {
+    wrap.innerHTML = list.map((e, i) => {
+      const type = e.type || 'login';
+      const isCard = type === 'card';
+      const isNote = type === 'note';
+      const isSsh = type === 'ssh_key';
+      const isPasskey = type === 'passkey';
+      const isSelected = e.id === activeSelectedId;
+
+      let iconHtml = '';
+      if (isCard) {
+        iconHtml = `<div class="pw-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg></div>`;
+      } else if (isNote) {
+        iconHtml = `<div class="pw-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>`;
+      } else if (isSsh) {
+        iconHtml = `<div class="pw-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div>`;
+      } else if (isPasskey) {
+        iconHtml = `<div class="pw-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M4 20c0-3.3 2.7-6 6-6"/><path d="M16 14l4 4"/><path d="M20 14l-4 4"/></svg></div>`;
+      } else {
+        iconHtml = `<div class="pw-icon">${esc(String(e.site || '?').slice(0, 2).toUpperCase())}</div>`;
+      }
+
+      let subtitle = '';
+      if (isCard) {
+        const rawNum = (e.cardNumber && typeof e.cardNumber === 'string') ? e.cardNumber.replace(/\D/g, '') : '';
+        const l4 = e.cardLastFour || rawNum.slice(-4) || '••••';
+        const brandInfo = detectCardBrand(rawNum);
+        const brandName = (brandInfo && brandInfo.name) ? brandInfo.name : (e.cardBrand ? String(e.cardBrand).toUpperCase() : '');
+        subtitle = `${brandName ? esc(brandName) + ' ' : ''}•••• ${esc(l4)}`;
+      } else if (isNote) {
+        subtitle = esc(t('typeNote'));
+      } else if (isSsh) {
+        const fp = e.sshFingerprint ? esc(String(e.sshFingerprint).slice(0, 18) + '…') : '';
+        subtitle = `${esc(e.sshKeyType || t('typeSshKey'))}${fp ? ' · ' + fp : ''}`;
+      } else if (isPasskey) {
+        const PASSKEY_ALG_LABELS = { '-48': 'ML-DSA-44', '-49': 'ML-DSA-65', '-50': 'ML-DSA-87', '-8': 'EdDSA', '-7': 'ES256' };
+        const algName = PASSKEY_ALG_LABELS[String(Number(e.passkeyAlg || -7))] || 'ES256';
+        subtitle = `${esc(e.passkeyUserName || e.passkeyRpId || t('typePasskey'))} · ${esc(algName)}`;
+      } else {
+        subtitle = esc(e.username || '—');
+      }
+
+      const pills = [];
+      if (e.isDeleted) {
+        pills.push(`<span class="atelier-pill pill-red">${esc(t('pillDeleted'))}</span>`);
+      } else {
+        if (type === 'login' && scores[i] <= 1) pills.push(`<span class="atelier-pill pill-amber">${esc(t('pillWeak'))}</span>`);
+        if (e.url && typeof e.url === 'string' && /^http:\/\//i.test(e.url.trim())) {
+          pills.push(`<span class="atelier-pill pill-amber insecure-http-badge" title="${esc(t('warnInsecureHttp'))}">HTTP</span>`);
+        }
+        if (isPasskey) pills.push('<span class="atelier-pill pill-sage">PASSKEY</span>');
+        else if (isSsh) pills.push('<span class="atelier-pill pill-mu">SSH</span>');
+        else if (isNote) pills.push(`<span class="atelier-pill pill-mu">${esc(t('pillNote'))}</span>`);
+        else if (e.totp) pills.push('<span class="atelier-pill pill-sage">2FA</span>');
+      }
+
+      return `
+        <div class="pw-card${isSelected ? ' active' : ''}" data-id="${esc(e.id)}" tabindex="0" role="button">
+          ${iconHtml}
+          <div class="pw-info">
+            <div class="pw-site">
+              <span class="pw-site-left">
+                ${e.fav ? `<span class="fav-star" title="${esc(t('navFav'))}" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>` : ''}
+                <span class="pw-site-name">${esc(e.site)}</span>
+                ${e.reprompt ? `<span class="reprompt-badge" title="${esc(t('badgeReprompt'))}" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>` : ''}
+              </span>
+              <span class="pill-row">${pills.join('')}</span>
+            </div>
+            <span class="pw-user">${subtitle}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    inspector.updateSidebarState(scoreMap);
+    inspector.renderSubbar(list);
+    inspector.renderDetail(list);
+    return;
+  }
 
     wrap.innerHTML = list.map((e,i) => {
         const type = e.type || 'login';
@@ -2321,7 +2444,8 @@ async function saveEntry() {
 
   if(editId){const i=entries.findIndex(x=>x.id===editId);entries[i]=entry;}
   else entries.unshift(entry);
-  await persist(); closeModal('addOverlay'); renderList();
+  window.FuinAtelierInspector?.selectEntry?.(entry.id);
+  await persist(); closeModal('addOverlay'); renderCategoryNav(); renderList();
   
   if (editId) {
     toast(t('toastUpdated'));
@@ -2341,7 +2465,7 @@ async function delEntry(id) {
     entries[i].deletedAt = now;
     entries[i].updated = now;
     entries[i].updatedAt = now;
-    await persist(); renderList(); toast(t('toastDeleted'));
+    await persist(); renderCategoryNav(); renderList(); toast(t('toastDeleted'));
   }
 }
 
@@ -2353,13 +2477,36 @@ async function restoreEntry(id) {
     entries[i].deletedAt = null;
     entries[i].updated = now;
     entries[i].updatedAt = now;
-    await persist(); renderList(); toast(t('toastEntryRestored'));
+    await persist(); renderCategoryNav(); renderList(); toast(t('toastEntryRestored'));
   }
 }
 
 async function permDelEntry(id) {
   entries = entries.filter(x=>x.id!==id);
-  await persist(); renderList(); toast(t('toastEntryPermDeleted'));
+  await persist(); renderCategoryNav(); renderList(); toast(t('toastEntryPermDeleted'));
+}
+
+async function toggleFavoriteEntry(id) {
+  const i = entries.findIndex(x => x.id === id);
+  if (i === -1) return;
+  const now = Date.now();
+  entries[i].fav = !entries[i].fav;
+  entries[i].updated = now;
+  entries[i].updatedAt = now;
+  await persist();
+  renderList();
+  toast(entries[i].fav ? t('toastFavAdded') : t('toastFavRemoved'));
+}
+
+async function emptyTrashEntries() {
+  const trashCount = entries.filter(x => x.isDeleted).length;
+  if (!trashCount) return;
+  if (!confirm(t('confirmEmptyTrash', { n: trashCount }))) return;
+  entries = entries.filter(x => !x.isDeleted);
+  await persist();
+  renderCategoryNav();
+  renderList();
+  toast(t('toastTrashEmptied'));
 }
 
 // ── ACTIONS ───────────────────────────────────────────────────────
@@ -2425,6 +2572,27 @@ async function copySshPub(id) {
   await copySecure(e.sshPublicKey, t('toastSshPubCopied'), 30000);
 }
 
+function renderSyntaxColoredPassword(container, text) {
+  if (!container) return;
+  container.textContent = '';
+  const str = String(text || '');
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    const span = document.createElement('span');
+    if (ch >= '0' && ch <= '9') {
+      span.className = 'pw-ch-digit';
+    } else if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) {
+      span.className = 'pw-ch-letter';
+    } else {
+      span.className = 'pw-ch-symbol';
+    }
+    span.textContent = ch;
+    frag.appendChild(span);
+  }
+  container.appendChild(frag);
+}
+
 async function revealPw(id) {
   const el=document.getElementById('dot-'+id); if(!el)return;
   const e=entries.find(x=>x.id===id);
@@ -2458,7 +2626,7 @@ async function revealPw(id) {
         const pub = e.sshPublicKey || '';
         el.textContent = pub ? (pub.length > 36 ? pub.slice(0, 36) + '...' : pub) : '—';
       } else {
-        el.textContent=await memDecrypt(e.password);
+        renderSyntaxColoredPassword(el, await memDecrypt(e.password));
       }
       el.classList.add('pw-reveal');
       clearTimeout(revealT[id]);
@@ -3830,7 +3998,8 @@ async function confirmHardReset() {
 
 // ── HEALTH ────────────────────────────────────────────────────────
 async function renderHealth() {
-  const loginEntries = entries.filter(e => !e.isDeleted && (e.type || 'login') === 'login');
+  const activeEntries = entries.filter(e => !e.isDeleted);
+  const loginEntries = activeEntries.filter(e => (e.type || 'login') === 'login');
   const decryptedPws = await Promise.all(loginEntries.map(e=>memDecrypt(e.password)));
   const scores=await Promise.all(decryptedPws.map(pw=>getScore(pw)));
   const weak=loginEntries.filter((_,i)=>scores[i]<=1);
@@ -3841,6 +4010,85 @@ async function renderHealth() {
   loginEntries.forEach((e, i)=>{if(pwHashes[i]) (pwMap[pwHashes[i]]=pwMap[pwHashes[i]]||[]).push(e);});
   const dupGroups=Object.values(pwMap).filter(v=>v.length>1);
   const dups=dupGroups.flat();
+  const httpItems = activeEntries.filter(e => e.url && typeof e.url === 'string' && /^http:\/\//i.test(e.url.trim()));
+  const mfaCount = activeEntries.filter(e => e.totp || e.type === 'passkey').length;
+  const totalIssues = weak.length + dups.length + httpItems.length;
+  const uniqueIssueIds = new Set([...weak, ...dups, ...httpItems].map(x => x.id));
+  const healthScore = loginEntries.length === 0
+    ? 100
+    : Math.max(35, Math.min(100, 100 - weak.length * 10 - dups.length * 6 - httpItems.length * 6));
+
+  window.FuinAtelierInspector?.syncHealthMetrics?.({
+    score: healthScore,
+    issueCount: uniqueIssueIds.size,
+    loginCount: loginEntries.length,
+  });
+
+  if (document.body.classList.contains('layout-atelier')) {
+    document.getElementById('healthGrid').innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">${esc(t('sideHealthTitle'))}</div>
+        <div class="kpi-val ${healthScore >= 85 ? 'sage' : 'amber'}">${healthScore}%</div>
+        <div class="kpi-sub">${esc(t('healthKpiScoreSub', { n: activeEntries.length }))}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">${esc(t('healthKpiFlagged'))}</div>
+        <div class="kpi-val ${totalIssues > 0 ? 'amber' : 'sage'}">${totalIssues}</div>
+        <div class="kpi-sub">${esc(t('healthKpiFlaggedSub', { w: weak.length, r: dups.length, h: httpItems.length }))}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">${esc(t('healthKpiMfa'))}</div>
+        <div class="kpi-val sage">${mfaCount}</div>
+        <div class="kpi-sub">${esc(t('healthKpiMfaSub'))}</div>
+      </div>
+    `;
+
+    const issueRows = [];
+    weak.forEach(e => issueRows.push({
+      entry: e,
+      badge: `<span class="atelier-pill pill-amber">${esc(t('pillWeak'))}</span>`,
+      desc: esc(t('healthIssueWeakDesc')),
+    }));
+    dups.forEach(e => issueRows.push({
+      entry: e,
+      badge: `<span class="atelier-pill pill-amber">${esc(t('pillReused'))}</span>`,
+      desc: esc(t('healthIssueReusedDesc')),
+    }));
+    httpItems.forEach(e => issueRows.push({
+      entry: e,
+      badge: '<span class="atelier-pill pill-red">HTTP</span>',
+      desc: `${esc(e.url)} — ${esc(t('healthIssueHttpDesc'))}`,
+    }));
+
+    document.getElementById('healthDetails').innerHTML = `
+      <div class="atelier-card">
+        <div class="atelier-card-head">
+          <span class="atelier-card-title">${esc(t('healthIssuesHeader', { n: issueRows.length }))}</span>
+          <span style="font-size:12px;color:var(--mu);">${esc(t('healthIssuesHint'))}</span>
+        </div>
+        ${issueRows.length ? issueRows.map(row => `
+          <div class="issue-row">
+            <div class="issue-info">
+              <div class="issue-title">
+                <span>${esc(row.entry.site || '—')}</span>
+                ${row.badge}
+              </div>
+              <div class="issue-desc">${row.desc}</div>
+            </div>
+            <div class="kv-actions">
+              <button type="button" class="mini-btn" data-action="inspect-entry" data-val="${esc(row.entry.id)}">${esc(t('healthBtnInspect'))}</button>
+              <button type="button" class="mini-btn primary" data-action="edit-pw" data-val="${esc(row.entry.id)}">${esc(t('btnEdit'))}</button>
+            </div>
+          </div>
+        `).join('') : `
+          <div style="padding:24px;text-align:center;color:var(--ac);font-size:13.5px;font-weight:500;">
+            ${esc(t('healthNoIssues'))}
+          </div>
+        `}
+      </div>
+    `;
+    return;
+  }
 
   document.getElementById('healthGrid').innerHTML=`
     <div class="h-card"><div class="h-num red">${weak.length}</div><div class="h-label">${t('healthWeak')}</div></div>
@@ -4589,7 +4837,9 @@ function generateAdvancedPw() {
   });
   _lastGenRes = res;
 
-  document.getElementById('genPwResult').value = res.password;
+  const hiddenGenInp = document.getElementById('genPwResult');
+  if (hiddenGenInp) hiddenGenInp.value = res.password;
+  renderSyntaxColoredPassword(document.getElementById('genPwDisplay'), res.password);
   renderGenStrengthUI(res);
 }
 
@@ -4629,7 +4879,36 @@ document.addEventListener('keydown',e=>{
     }
   }
   if((e.ctrlKey||e.metaKey)&&e.key==='n'){e.preventDefault();if(master)openAddModal();}
+  if((e.ctrlKey||e.metaKey)&&(e.key==='k'||e.key==='K')){
+    e.preventDefault();
+    if(master){
+      if(curView==='health'||curView==='io'||curView==='settings'||curView==='security'){
+        setView('all', document.getElementById('nav-all'));
+      }
+      const sEl = document.getElementById('searchInp');
+      if(sEl){ sEl.focus(); sEl.select(); }
+    }
+  }
   if((e.ctrlKey||e.metaKey)&&(e.key==='l'||e.key==='L')){e.preventDefault();if(master)lock();}
+  if((e.key==='ArrowDown'||e.key==='ArrowUp')&&master&&!document.querySelector('.overlay.open')){
+    const activeTag=(document.activeElement?.tagName||'').toLowerCase();
+    if(activeTag!=='textarea'&&activeTag!=='select'&&curView!=='health'&&curView!=='io'&&curView!=='settings'&&curView!=='security'){
+      const cards=Array.from(document.querySelectorAll('#pwList .pw-card'));
+      if(cards.length){
+        e.preventDefault();
+        const curIdx=cards.findIndex(c=>c.classList.contains('active'));
+        const nextIdx=e.key==='ArrowDown'
+          ? (curIdx<0?0:Math.min(cards.length-1,curIdx+1))
+          : (curIdx<0?0:Math.max(0,curIdx-1));
+        const targetCard=cards[nextIdx];
+        const targetId=targetCard?.getAttribute('data-id');
+        if(targetId&&window.FuinAtelierInspector?.selectEntry){
+          window.FuinAtelierInspector.selectEntry(targetId);
+          targetCard.scrollIntoView({block:'nearest'});
+        }
+      }
+    }
+  }
 });
 
 // ── i18n.js tarafından dil değiştiğinde çağrılır — data-i18n
@@ -4650,6 +4929,9 @@ function refreshDynamicI18nLabels() {
   }
   if (window.FuinUpdateManager && typeof window.FuinUpdateManager.onLanguageChanged === 'function') {
     window.FuinUpdateManager.onLanguageChanged(t);
+  }
+  if (window.FuinAtelierInspector && typeof window.FuinAtelierInspector.onLanguageChanged === 'function') {
+    window.FuinAtelierInspector.onLanguageChanged();
   }
   if (!master) return; // kilit ekranındayken dinamik liste/kategori yok
   renderCategoryNav();
@@ -4689,6 +4971,8 @@ function refreshDynamicI18nLabels() {
     });
   } else if (curView === 'security') {
     renderSecurity();
+  } else if (curView === 'health') {
+    renderHealth();
   }
   if (typeof setModalType === 'function') {
     setModalType(currentModalType);
@@ -4749,7 +5033,13 @@ document.addEventListener('click', (e) => {
     const card = e.target.closest('.pw-card');
     if (card) {
       const val = card.getAttribute('data-id') || card.querySelector('button[data-action="edit-pw"]')?.getAttribute('data-val');
-      if (val) openAddModal(val);
+      if (val) {
+        if (window.FuinAtelierInspector && typeof window.FuinAtelierInspector.selectEntry === 'function') {
+          window.FuinAtelierInspector.selectEntry(val);
+        } else {
+          openAddModal(val);
+        }
+      }
     }
     return;
   }
@@ -4766,15 +5056,108 @@ document.addEventListener('click', (e) => {
   else if (action === 'copy-ssh-pub') copySshPub(val);
   else if (action === 'reveal-pw') revealPw(val);
   else if (action === 'edit-pw') openAddModal(val);
+  else if (action === 'inspect-entry') {
+    if (val) {
+      window.FuinAtelierInspector?.selectEntry?.(val);
+      setView('all', document.getElementById('nav-all'));
+    }
+  }
   else if (action === 'del-pw') delEntry(val);
   else if (action === 'restore-pw') restoreEntry(val);
   else if (action === 'perm-del-pw') permDelEntry(val);
   else if (action === 'delete') deleteEntry(val);
 });
 
+document.addEventListener('dblclick', (e) => {
+  const card = e.target.closest('.pw-card');
+  if (!card) return;
+  const val = card.getAttribute('data-id');
+  if (val && typeof openAddModal === 'function') {
+    openAddModal(val);
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const card = e.target.closest?.('.pw-card');
+  if (!card) return;
+  e.preventDefault();
+  const val = card.getAttribute('data-id');
+  if (val) {
+    if (window.FuinAtelierInspector && typeof window.FuinAtelierInspector.selectEntry === 'function') {
+      window.FuinAtelierInspector.selectEntry(val);
+    } else if (typeof openAddModal === 'function') {
+      openAddModal(val);
+    }
+  }
+});
+
 // ── GÜVENLİK: Inline onclick handler'lar kaldırıldı — addEventListener ile bağla ──
 function initAppListeners() {
   initTouchId();
+
+  if (window.FuinAtelierInspector && typeof window.FuinAtelierInspector.init === 'function') {
+    window.FuinAtelierInspector.init({
+      getEntries: () => entries,
+      getCurView: () => curView,
+      getScoreCache: () => _pwScoreCache,
+      t,
+      esc,
+      catLabel,
+      memDecrypt,
+      copySecure,
+      requireReprompt,
+      openAddModal,
+      delEntry,
+      restoreEntry,
+      permDelEntry,
+      toggleFavoriteEntry,
+      renderSyntaxColoredPassword,
+      detectCardBrand,
+      copyPw,
+      copyCardNum,
+      copyCardCvv,
+      copyNote,
+      copySshPub,
+      openUrl: (u) => api?.openUrl?.(u),
+      setView,
+      renderList,
+      toast,
+    });
+  }
+
+  document.getElementById('btnSideHealthCard')?.addEventListener('click', () => {
+    setView('health', document.getElementById('nav-health'));
+  });
+  document.getElementById('entrySortSelect')?.addEventListener('change', (e) => {
+    window.FuinAtelierInspector?.setSortMode?.(e.target.value);
+    renderList();
+  });
+  document.getElementById('btnEmptyTrash')?.addEventListener('click', emptyTrashEntries);
+  document.getElementById('settingsJumpNav')?.addEventListener('click', (e) => {
+    const pill = e.target.closest('.jump-pill[data-target]');
+    if (!pill) return;
+    document.querySelectorAll('#settingsJumpNav .jump-pill').forEach(b => b.classList.toggle('active', b === pill));
+    const targetEl = document.getElementById(pill.getAttribute('data-target'));
+    targetEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  const settingsViewEl = document.getElementById('view-settings');
+  if (settingsViewEl) {
+    const sectionIds = ['set-sec-vault', 'set-sec-dev', 'set-sec-sys', 'set-sec-crypto'];
+    settingsViewEl.addEventListener('scroll', () => {
+      const topOffset = settingsViewEl.getBoundingClientRect().top + 96;
+      let activeId = sectionIds[0];
+      for (const id of sectionIds) {
+        const sec = document.getElementById(id);
+        if (sec && sec.getBoundingClientRect().top <= topOffset) {
+          activeId = id;
+        }
+      }
+      document.querySelectorAll('#settingsJumpNav .jump-pill').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-target') === activeId);
+      });
+    }, { passive: true });
+  }
   
   // Auto-Lock Timer Init
   const autoLockTimer = document.getElementById('autoLockTimer');

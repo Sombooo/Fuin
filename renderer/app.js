@@ -5,6 +5,7 @@ let master = '', entries = [], editId = null, curView = 'all', totpIv = null;
 
 let sessionKey = null;
 const _pwScoreCache = new WeakMap();
+let _latestHealthMetrics = null;
 const RAM_SECRET_FIELDS = ['password', 'totp', 'cardNumber', 'cardCvv', 'cardPin', 'secureNote', 'sshPrivateKey', 'passkeyPrivateKey'];
 
 async function memEncrypt(text) {
@@ -407,7 +408,7 @@ async function unlock() {
   if (exists && window.FuinWhatsNewController) {
     (async () => {
       try {
-        const curVer = (window.kekkai?.getAppVersion ? await window.kekkai.getAppVersion() : '1.0.0-beta.14') || '1.0.0-beta.14';
+        const curVer = (window.kekkai?.getAppVersion ? await window.kekkai.getAppVersion() : '1.0.0-beta.15') || '1.0.0-beta.15';
         window.FuinWhatsNewController.checkOnUnlock(curVer);
       } catch {}
     })();
@@ -430,6 +431,7 @@ function lock() {
   master = null;
   sessionKey = null;
   entries = [];
+  _latestHealthMetrics = null;
   const pendingRepromptCancel = repromptCancelAction;
   repromptPendingAction = null;
   repromptCustomVerifier = null;
@@ -1470,17 +1472,16 @@ function renderCategoryNav() {
     return;
   }
 
-  section.style.display = 'block';
+  section.style.display = 'flex';
   if (divider) divider.style.display = 'block';
   if (badge) badge.textContent = `${cats.length}`;
   wrap.style.display = isCategoriesExpanded ? 'block' : 'none';
 
   wrap.innerHTML = cats.map(c => `
-    <div style="display:flex; align-items:center;">
-      <button class="nav-item nav-sub-item" style="flex:1;" data-action="set-view" data-val="cat:${esc(c)}">
-        <span class="icon" style="font-size:12px; width:16px; opacity:0.6;">•</span> ${esc(catLabel(c))} <span style="margin-left:auto;color:var(--mu);font-size:11px">${counts[c] || 0}</span>
-      </button>
-    </div>`).join('');
+    <button class="nav-item nav-sub-item" data-action="set-view" data-val="cat:${esc(c)}">
+      <span>${esc(catLabel(c))}</span>
+      <span class="nav-count">${counts[c] || 0}</span>
+    </button>`).join('');
 }
 
 // ── VIEWS ─────────────────────────────────────────────────────────
@@ -1632,18 +1633,8 @@ async function renderList() {
     });
   }
 
-  const scorePairs = await Promise.all(list.map(async e => {
-    if (e.type && e.type !== 'login') return [e.id, 4];
-    if (e.password && typeof e.password === 'object') {
-      const cached = _pwScoreCache.get(e.password);
-      if (typeof cached === 'number') return [e.id, cached];
-      const computed = await getScore(await memDecrypt(e.password));
-      _pwScoreCache.set(e.password, computed);
-      return [e.id, computed];
-    }
-    return [e.id, await getScore(await memDecrypt(e.password))];
-  }));
-  const scoreMap = new Map(scorePairs);
+  const health = await computeVaultHealth();
+  const scoreMap = health.scoreMap;
 
   const sortMode = inspector?.getSortMode?.() || 'recent';
   const lang = document.documentElement.lang === 'en' ? 'en' : 'tr';
@@ -1671,7 +1662,7 @@ async function renderList() {
       <div class="empty-txt">${entries.length?t('emptyNoResults'):t('emptyNoEntries')}</div>
       <div class="empty-sub">${entries.length?'':t('emptyStartHint')}</div>
     </div>`;
-    inspector?.updateSidebarState?.(scoreMap);
+    inspector?.updateSidebarState?.(scoreMap, _latestHealthMetrics);
     inspector?.renderSubbar?.([]);
     inspector?.renderDetail?.([]);
     return;
@@ -1756,7 +1747,7 @@ async function renderList() {
       `;
     }).join('');
 
-    inspector.updateSidebarState(scoreMap);
+    inspector.updateSidebarState(scoreMap, _latestHealthMetrics);
     inspector.renderSubbar(list);
     inspector.renderDetail(list);
     return;
@@ -3147,7 +3138,7 @@ function generateEmergencyKitHtml(recoveryKey, dateStr) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.12s;
+    transition: border-color .12s ease, color .12s ease, background-color .12s ease;
   }
   .btn-theme:hover {
     border-color: var(--ac);
@@ -3167,7 +3158,7 @@ function generateEmergencyKitHtml(recoveryKey, dateStr) {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    transition: all 0.12s;
+    transition: filter .12s ease, opacity .12s ease;
   }
   .btn-print:hover {
     filter: brightness(1.08);
@@ -3997,32 +3988,97 @@ async function confirmHardReset() {
 }
 
 // ── HEALTH ────────────────────────────────────────────────────────
-async function renderHealth() {
+async function computeVaultHealth() {
   const activeEntries = entries.filter(e => !e.isDeleted);
   const loginEntries = activeEntries.filter(e => (e.type || 'login') === 'login');
-  const decryptedPws = await Promise.all(loginEntries.map(e=>memDecrypt(e.password)));
-  const scores=await Promise.all(decryptedPws.map(pw=>getScore(pw)));
-  const weak=loginEntries.filter((_,i)=>scores[i]<=1);
-  const medium=loginEntries.filter((_,i)=>scores[i]===2);
-  const strong=loginEntries.filter((_,i)=>scores[i]>=3);
-  const pwHashes=await Promise.all(decryptedPws.map(pw=>pw ? sha1hex(pw) : Promise.resolve('')));
-  const pwMap={};
-  loginEntries.forEach((e, i)=>{if(pwHashes[i]) (pwMap[pwHashes[i]]=pwMap[pwHashes[i]]||[]).push(e);});
-  const dupGroups=Object.values(pwMap).filter(v=>v.length>1);
-  const dups=dupGroups.flat();
+  const decryptedPws = await Promise.all(loginEntries.map(e => memDecrypt(e.password)));
+  const scores = await Promise.all(loginEntries.map(async (e, i) => {
+    if (e.password && typeof e.password === 'object') {
+      const cached = _pwScoreCache.get(e.password);
+      if (typeof cached === 'number') return cached;
+      const computed = await getScore(await memDecrypt(e.password));
+      _pwScoreCache.set(e.password, computed);
+      return computed;
+    }
+    return await getScore(decryptedPws[i]);
+  }));
+
+  const scoreMap = new Map();
+  loginEntries.forEach((e, i) => {
+    scoreMap.set(e.id, scores[i]);
+  });
+
+  const weak = loginEntries.filter((_, i) => scores[i] <= 1);
+  const medium = loginEntries.filter((_, i) => scores[i] === 2);
+  const strong = loginEntries.filter((_, i) => scores[i] >= 3);
+  const pwHashes = await Promise.all(decryptedPws.map(pw => (pw ? sha1hex(pw) : Promise.resolve(''))));
+  const pwMap = Object.create(null);
+  loginEntries.forEach((e, i) => {
+    if (pwHashes[i]) (pwMap[pwHashes[i]] = pwMap[pwHashes[i]] || []).push(e);
+  });
+  const dupGroups = Object.values(pwMap).filter(v => v.length > 1);
+  const dups = dupGroups.flat();
+  const dupPeersById = new Map();
+  dupGroups.forEach(group => {
+    group.forEach(entry => {
+      const peers = group
+        .filter(other => other.id !== entry.id)
+        .map(other => other.site || other.username || '—');
+      dupPeersById.set(entry.id, peers);
+    });
+  });
+
   const httpItems = activeEntries.filter(e => e.url && typeof e.url === 'string' && /^http:\/\//i.test(e.url.trim()));
   const mfaCount = activeEntries.filter(e => e.totp || e.type === 'passkey').length;
-  const totalIssues = weak.length + dups.length + httpItems.length;
   const uniqueIssueIds = new Set([...weak, ...dups, ...httpItems].map(x => x.id));
   const healthScore = loginEntries.length === 0
     ? 100
     : Math.max(35, Math.min(100, 100 - weak.length * 10 - dups.length * 6 - httpItems.length * 6));
 
-  window.FuinAtelierInspector?.syncHealthMetrics?.({
+  _latestHealthMetrics = {
     score: healthScore,
     issueCount: uniqueIssueIds.size,
+    weakCount: weak.length,
+    dupCount: dups.length,
+    httpCount: httpItems.length,
     loginCount: loginEntries.length,
-  });
+  };
+
+  return {
+    activeEntries,
+    loginEntries,
+    scores,
+    scoreMap,
+    weak,
+    medium,
+    strong,
+    dupGroups,
+    dups,
+    dupPeersById,
+    httpItems,
+    mfaCount,
+    uniqueIssueIds,
+    healthScore,
+  };
+}
+
+async function renderHealth() {
+  const {
+    activeEntries,
+    loginEntries,
+    weak,
+    medium,
+    strong,
+    dupGroups,
+    dups,
+    dupPeersById,
+    httpItems,
+    mfaCount,
+    uniqueIssueIds,
+    healthScore,
+  } = await computeVaultHealth();
+
+  window.FuinAtelierInspector?.syncHealthMetrics?.(_latestHealthMetrics);
 
   if (document.body.classList.contains('layout-atelier')) {
     document.getElementById('healthGrid').innerHTML = `
@@ -4033,7 +4089,7 @@ async function renderHealth() {
       </div>
       <div class="kpi-card">
         <div class="kpi-label">${esc(t('healthKpiFlagged'))}</div>
-        <div class="kpi-val ${totalIssues > 0 ? 'amber' : 'sage'}">${totalIssues}</div>
+        <div class="kpi-val ${uniqueIssueIds.size > 0 ? 'amber' : 'sage'}">${uniqueIssueIds.size}</div>
         <div class="kpi-sub">${esc(t('healthKpiFlaggedSub', { w: weak.length, r: dups.length, h: httpItems.length }))}</div>
       </div>
       <div class="kpi-card">
@@ -4046,14 +4102,23 @@ async function renderHealth() {
     const issueRows = [];
     weak.forEach(e => issueRows.push({
       entry: e,
-      badge: `<span class="atelier-pill pill-amber">${esc(t('pillWeak'))}</span>`,
+      badge: `<span class="atelier-pill pill-red">${esc(t('pillWeak'))}</span>`,
       desc: esc(t('healthIssueWeakDesc')),
     }));
-    dups.forEach(e => issueRows.push({
-      entry: e,
-      badge: `<span class="atelier-pill pill-amber">${esc(t('pillReused'))}</span>`,
-      desc: esc(t('healthIssueReusedDesc')),
-    }));
+    dups.forEach(e => {
+      const peers = dupPeersById.get(e.id) || [];
+      let desc = t('healthIssueReusedDesc');
+      if (peers.length > 0) {
+        const shown = peers.slice(0, 3).join(', ');
+        const peersText = peers.length > 3 ? `${shown} +${peers.length - 3}` : shown;
+        desc = t('healthIssueReusedWith', { peers: peersText });
+      }
+      issueRows.push({
+        entry: e,
+        badge: `<span class="atelier-pill pill-amber">${esc(t('pillReused'))}</span>`,
+        desc: esc(desc),
+      });
+    });
     httpItems.forEach(e => issueRows.push({
       entry: e,
       badge: '<span class="atelier-pill pill-red">HTTP</span>',
@@ -5007,7 +5072,7 @@ function isNewerVersion(latest, current) {
 }
 
 async function getLocalAppVersion() {
-  return window.FuinUpdateManager ? window.FuinUpdateManager.getLocalAppVersion() : '1.0.0-beta.14';
+  return window.FuinUpdateManager ? window.FuinUpdateManager.getLocalAppVersion() : '1.0.0-beta.15';
 }
 
 async function silentCheckForUpdates() {
@@ -5126,9 +5191,6 @@ function initAppListeners() {
     });
   }
 
-  document.getElementById('btnSideHealthCard')?.addEventListener('click', () => {
-    setView('health', document.getElementById('nav-health'));
-  });
   document.getElementById('entrySortSelect')?.addEventListener('change', (e) => {
     window.FuinAtelierInspector?.setSortMode?.(e.target.value);
     renderList();
@@ -5749,10 +5811,30 @@ if (api.onLanSyncApplied) {
       const seenCreds = new Set();
       const dedupedMerged = [];
       for (const e of (Array.isArray(merged) ? merged : [])) {
-        const isLogin = !e.type || e.type === 'login';
-        const site = (e.site || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
-        const user = (e.username || '').trim().toLowerCase();
-        const key = (isLogin && site && user && !e.isDeleted && !e.deletedAt) ? `${site}||${user}` : (e.id || '');
+        let key = e.id || '';
+        if (!e.isDeleted && !e.deletedAt) {
+          const type = String(e.type || '').trim().toLowerCase() || 'login';
+          const site = (e.site || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
+          const user = (e.username || '').trim().toLowerCase();
+          if (type === 'card') {
+            const digits = String(e.cardNumber || '').replace(/\D/g, '');
+            if (site && digits) key = `card||${site}||${digits}`;
+          } else if (type === 'note') {
+            const body = String(e.secureNote || e.notes || e.note || '').trim();
+            if (site && body) key = `note||${site}||${body}`;
+            else if (site) key = `note_t||${site}`;
+          } else if (type === 'ssh_key') {
+            const fp = String(e.sshFingerprint || '').trim();
+            if (fp) key = `ssh_fp||${fp}`;
+          } else if (type === 'passkey') {
+            const credId = String(e.passkeyCredentialId || '').trim();
+            if (credId) key = `pk_id||${credId}`;
+          } else if ((!e.type || e.type === 'login') && site && user) {
+            key = `login||${site}||${user}`;
+          } else if ((!e.type || e.type === 'login') && site && e.password) {
+            key = `login_pw||${site}||${e.password}`;
+          }
+        }
         if (key && seenCreds.has(key)) continue;
         if (key) seenCreds.add(key);
         dedupedMerged.push(e);

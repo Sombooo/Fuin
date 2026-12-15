@@ -22,6 +22,7 @@
   let totpRequestToken = 0;
   let lastFilteredList = [];
   let lastScoreMap = new Map();
+  let lastHealthMetrics = null;
 
   function t(key, vars) {
     return ctx && typeof ctx.t === 'function' ? ctx.t(key, vars) : key;
@@ -110,12 +111,15 @@
     return null;
   }
 
-  function updateSidebarState(scoreMap) {
+  function updateSidebarState(scoreMap, healthMetrics) {
     if (!ctx) return;
     if (scoreMap instanceof Map) {
       scoreMap.forEach(function (val, key) {
         lastScoreMap.set(key, val);
       });
+    }
+    if (healthMetrics && typeof healthMetrics.issueCount === 'number') {
+      lastHealthMetrics = healthMetrics;
     }
 
     const allEntries = ctx.getEntries() || [];
@@ -134,9 +138,7 @@
     };
 
     const tagCounts = Object.create(null);
-    let loginCount = 0;
-    let weakCount = 0;
-    let httpCount = 0;
+    const fallbackIssueIds = new Set();
 
     active.forEach(function (e) {
       const type = e.type || 'login';
@@ -154,14 +156,13 @@
       }
 
       if (type === 'login') {
-        loginCount += 1;
         const score = getCachedLoginScore(e, lastScoreMap);
         if (typeof score === 'number' && score <= 1) {
-          weakCount += 1;
+          fallbackIssueIds.add(e.id);
         }
       }
       if (e.url && typeof e.url === 'string' && /^http:\/\//i.test(e.url.trim())) {
-        httpCount += 1;
+        fallbackIssueIds.add(e.id);
       }
     });
 
@@ -195,71 +196,25 @@
       }
     }
 
-    // Health badge & mini-card
-    const issueCount = weakCount + httpCount;
-    const score = loginCount === 0
-      ? 100
-      : Math.max(35, Math.min(100, 100 - weakCount * 12 - httpCount * 8));
-
+    // Health badge
+    const issueCount = lastHealthMetrics && typeof lastHealthMetrics.issueCount === 'number'
+      ? lastHealthMetrics.issueCount
+      : fallbackIssueIds.size;
     const badgeEl = document.getElementById('sideHealthBadge');
-    const valEl = document.getElementById('sideHealthVal');
-    const fillEl = document.getElementById('sideHealthFill');
-    const subEl = document.getElementById('sideHealthSub');
-
     if (badgeEl) {
       badgeEl.textContent = String(issueCount);
       badgeEl.style.display = issueCount > 0 ? 'inline-block' : 'none';
-    }
-    if (valEl) {
-      valEl.textContent = score + '%';
-      valEl.classList.toggle('warn', score < 85);
-    }
-    if (fillEl) {
-      fillEl.style.width = score + '%';
-      fillEl.classList.toggle('warn', score < 85);
-    }
-    if (subEl) {
-      if (loginCount === 0) {
-        subEl.textContent = t('sideHealthEmpty');
-      } else if (issueCount > 0) {
-        subEl.textContent = t('sideHealthReview', { n: issueCount });
-      } else {
-        subEl.textContent = t('sideHealthAllStrong');
-      }
     }
   }
 
   function syncHealthMetrics(metrics) {
     if (!ctx || !metrics) return;
-    const score = typeof metrics.score === 'number' ? metrics.score : 100;
+    lastHealthMetrics = metrics;
     const issueCount = typeof metrics.issueCount === 'number' ? metrics.issueCount : 0;
-    const loginCount = typeof metrics.loginCount === 'number' ? metrics.loginCount : 0;
-
     const badgeEl = document.getElementById('sideHealthBadge');
-    const valEl = document.getElementById('sideHealthVal');
-    const fillEl = document.getElementById('sideHealthFill');
-    const subEl = document.getElementById('sideHealthSub');
-
     if (badgeEl) {
       badgeEl.textContent = String(issueCount);
       badgeEl.style.display = issueCount > 0 ? 'inline-block' : 'none';
-    }
-    if (valEl) {
-      valEl.textContent = score + '%';
-      valEl.classList.toggle('warn', score < 85);
-    }
-    if (fillEl) {
-      fillEl.style.width = score + '%';
-      fillEl.classList.toggle('warn', score < 85);
-    }
-    if (subEl) {
-      if (loginCount === 0) {
-        subEl.textContent = t('sideHealthEmpty');
-      } else if (issueCount > 0) {
-        subEl.textContent = t('sideHealthReview', { n: issueCount });
-      } else {
-        subEl.textContent = t('sideHealthAllStrong');
-      }
     }
   }
 
@@ -397,22 +352,19 @@
   function renderStrengthRow(score) {
     let cls = 'weak';
     let label = t('detailWeakProt');
-    let color = 'var(--red)';
     if (typeof score === 'number') {
       if (score >= 3) {
         cls = 'strong';
         label = t('detailStrongProt');
-        color = 'var(--ac)';
       } else if (score === 2) {
         cls = 'medium';
         label = t('detailMedProt');
-        color = 'var(--amber)';
       }
     }
     return (
       '<div class="str-row">' +
       '<div class="str-bars ' + cls + '"><span></span><span></span><span></span><span></span></div>' +
-      '<span class="str-label" style="color:' + color + '">' + esc(label) + '</span>' +
+      '<span class="str-label ' + cls + '">' + esc(label) + '</span>' +
       '</div>'
     );
   }
@@ -608,7 +560,7 @@
         '<div class="kv-row">' +
         '<div class="kv-left">' +
         '<div class="kv-label">' + esc(t('detailPasskeyRpLabel')) + '</div>' +
-        '<div class="kv-val mono">' + esc(item.passkeyRpId || '—') + ' · ' + esc(t('passkeySignCountLabel')) + ': ' + esc(String(Number(item.passkeySignCount || 0))) + '</div>' +
+        '<div class="kv-val"><span style="font-family:var(--mono)">' + esc(item.passkeyRpId || '—') + '</span> · ' + esc(t('passkeySignCountLabel')) + ': <span style="font-family:var(--mono);font-variant-numeric:tabular-nums">' + esc(String(Number(item.passkeySignCount || 0))) + '</span></div>' +
         '</div>' +
         '<div class="kv-actions">' +
         '<span class="atelier-pill pill-sage">' + esc(getPasskeyAlgLabel(item.passkeyAlg)) + '</span>' +
@@ -644,7 +596,7 @@
           '<div class="kv-row">' +
           '<div class="kv-left">' +
           '<div class="kv-label">' + esc(cf.label || t('sectionCustomFields')) + '</div>' +
-          '<div class="kv-val mono" id="detailCfVal_' + idx + '">' + (isHidden ? '••••••••••••' : esc(cf.value || '—')) + '</div>' +
+          '<div class="kv-val' + (isHidden ? ' mono' : '') + '" id="detailCfVal_' + idx + '">' + (isHidden ? '••••••••••••' : esc(cf.value || '—')) + '</div>' +
           '</div>' +
           '<div class="kv-actions">' +
           (isHidden ? '<button type="button" class="mini-btn" data-detail-reveal="' + cfKey + '" data-cf-idx="' + idx + '" aria-pressed="false">' + esc(t('detailReveal')) + '</button>' : '') +
@@ -658,7 +610,7 @@
       '<div class="kv-row">' +
       '<div class="kv-left">' +
       '<div class="kv-label">' + esc(t('fieldNote')) + '</div>' +
-      '<div class="kv-val" style="color:var(--mu);font-weight:400;">' + esc(item.note || '—') + '</div>' +
+      '<div class="kv-val note-text">' + esc(item.note || '—') + '</div>' +
       '</div>' +
       '</div>';
 
@@ -671,7 +623,7 @@
           return (
             '<div class="hist-row">' +
             '<code id="detailHistPw_' + idx + '">' + esc(h.pw || '—') + '</code>' +
-            '<div style="display:flex;align-items:center;gap:8px;">' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
             '<span>' + esc(h.date || '') + '</span>' +
             '<button type="button" class="mini-btn" data-detail-copy-hist="' + idx + '">' + esc(t('btnCopy')) + '</button>' +
             '</div>' +
@@ -682,7 +634,7 @@
       historyBlock =
         '<button type="button" class="history-toggle" id="btnDetailHistToggle" aria-expanded="' + (historyOpen ? 'true' : 'false') + '">' +
         '<span>' + esc(t('detailHistoryToggle', { n: histCount })) + '</span>' +
-        '<span aria-hidden="true">' + (historyOpen ? '▲' : '▼') + '</span>' +
+        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transition:transform .12s ease;' + (historyOpen ? 'transform:rotate(180deg);' : '') + '"><polyline points="6 9 12 15 18 9"/></svg>' +
         '</button>' +
         '<div class="history-list' + (historyOpen ? ' open' : '') + '">' + histBody + '</div>';
     }
@@ -997,6 +949,7 @@
     activeTag = null;
     lastFilteredList = [];
     lastScoreMap = new Map();
+    lastHealthMetrics = null;
 
     const pane = document.getElementById('entryDetailPane');
     if (pane) pane.innerHTML = '';
@@ -1015,18 +968,6 @@
       badgeEl.textContent = '0';
       badgeEl.style.display = 'none';
     }
-    const valEl = document.getElementById('sideHealthVal');
-    if (valEl) {
-      valEl.textContent = '100%';
-      valEl.classList.remove('warn');
-    }
-    const fillEl = document.getElementById('sideHealthFill');
-    if (fillEl) {
-      fillEl.style.width = '100%';
-      fillEl.classList.remove('warn');
-    }
-    const subEl = document.getElementById('sideHealthSub');
-    if (subEl) subEl.textContent = t('sideHealthEmpty');
   }
 
   function updateShortcutBadge() {

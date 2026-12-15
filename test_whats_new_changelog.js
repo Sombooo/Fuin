@@ -39,10 +39,10 @@ check('CHANGELOG_ENTRIES contains at least 3 releases', () => {
   assert.ok(changelog.CHANGELOG_ENTRIES.length >= 3);
 });
 
-check('Latest release is v1.0.0-beta.14 marked as current', () => {
+check('Latest release is v1.0.0-beta.15 marked as current', () => {
   const latest = changelog.getLatestEntry();
-  assert.strictEqual(latest.version, '1.0.0-beta.14');
-  assert.strictEqual(latest.tag, 'v1.0.0-beta.14');
+  assert.strictEqual(latest.version, '1.0.0-beta.15');
+  assert.strictEqual(latest.tag, 'v1.0.0-beta.15');
   assert.strictEqual(latest.isCurrent, true);
 });
 
@@ -108,7 +108,7 @@ check('style.css defines .whatsnew-tab, .whatsnew-card, and 120ms transitions', 
   assert.ok(css.includes('.whatsnew-tab'), 'Missing .whatsnew-tab');
   assert.ok(css.includes('.whatsnew-card'), 'Missing .whatsnew-card');
   assert.ok(css.includes('.whatsnew-icon-box'), 'Missing .whatsnew-icon-box');
-  assert.ok(css.includes('transition: all .12s;'), 'Missing 120ms transition');
+  assert.ok(css.includes('.12s') && !css.includes('transition: all'), 'Missing explicit 120ms transition without transition: all');
 });
 
 // 5. Dynamic Language Reactivity & Controller Contracts

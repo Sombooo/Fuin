@@ -327,7 +327,8 @@ function normalizeEntry(entry) {
 
   const now = Date.now();
   const maxAllowedTs = now + 300000; // +5 min clock-skew ceiling (blocks future timestamp poisoning)
-  const id = entry.id || (typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex'));
+  const idStr = (entry.id !== undefined && entry.id !== null) ? String(entry.id).trim() : '';
+  const id = idStr || (typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex'));
 
   let rawUpdatedAt = parseTimestamp(entry.updatedAt) ??
                      parseTimestamp(entry.updated) ??
@@ -492,10 +493,44 @@ function normalizeSite(s) {
 }
 
 function getCredentialKey(e) {
-  if (!e || e.isDeleted || e.deletedAt || (e.type && e.type !== 'login')) return '';
+  if (!e || e.isDeleted || e.deletedAt) return '';
+  const type = String(e.type || '').trim().toLowerCase() || 'login';
   const site = normalizeSite(e.site);
+
+  if (type === 'card') {
+    const digits = String(e.cardNumber || '').replace(/\D/g, '');
+    if (site && digits) return `card||${site}||${digits}`;
+    const last4 = String(e.cardLastFour || '').trim();
+    const exp = String(e.cardExpiry || '').trim();
+    if (site && last4) return `card4||${site}||${last4}||${exp}`;
+    return '';
+  }
+  if (type === 'note') {
+    const body = String(e.secureNote || e.notes || e.note || '').trim();
+    if (site && body) return `note||${site}||${body}`;
+    return site ? `note_t||${site}` : '';
+  }
+  if (type === 'ssh_key') {
+    const fp = String(e.sshFingerprint || '').trim();
+    if (fp) return `ssh_fp||${fp}`;
+    const pub = String(e.sshPublicKey || '').trim();
+    if (site && pub) return `ssh||${site}||${pub}`;
+    return '';
+  }
+  if (type === 'passkey') {
+    const credId = String(e.passkeyCredentialId || '').trim();
+    if (credId) return `pk_id||${credId}`;
+    const rpId = String(e.passkeyRpId || '').trim().toLowerCase();
+    const pkUser = String(e.passkeyUserName || '').trim().toLowerCase();
+    if (rpId && pkUser) return `pk||${rpId}||${pkUser}`;
+    return '';
+  }
+
   const user = (e.username || '').trim().toLowerCase();
-  return (site && user) ? `${site}||${user}` : '';
+  if (site && user) return `login||${site}||${user}`;
+  const pw = e.password || '';
+  if (site && pw) return `login_pw||${site}||${pw}`;
+  return '';
 }
 
 function mergeVaultEntries(localEntries, remoteEntries) {
@@ -541,11 +576,13 @@ function mergeVaultEntries(localEntries, remoteEntries) {
       continue;
     }
 
-    // Semantic match: if remote entry matches a local credential by site+username with different ID, unify ID!
+    // Semantic match: if remote entry matches a local credential by key with different ID, unify ID!
     if (credKey && localKeyMap.has(credKey) && !localMap.has(e.id)) {
       const matchedLocalId = localKeyMap.get(credKey);
-      const unifiedEntry = { ...e, id: matchedLocalId };
-      remoteMap.set(matchedLocalId, unifiedEntry);
+      const prevRemote = remoteMap.get(matchedLocalId);
+      if (!prevRemote || e.updatedAt > prevRemote.updatedAt) {
+        remoteMap.set(matchedLocalId, { ...e, id: matchedLocalId });
+      }
       remoteKeyMap.set(credKey, matchedLocalId);
       continue;
     }
@@ -560,7 +597,7 @@ function mergeVaultEntries(localEntries, remoteEntries) {
   }
 
   const allIds = new Set([...localMap.keys(), ...remoteMap.keys()]);
-  const mergedEntries = [];
+  const mergedRaw = [];
 
   let addedFromRemote = 0;
   let addedFromLocal = 0;
@@ -573,18 +610,18 @@ function mergeVaultEntries(localEntries, remoteEntries) {
 
     if (loc && !rem) {
       // Local only
-      mergedEntries.push(loc);
+      mergedRaw.push(loc);
       addedFromLocal++;
     } else if (!loc && rem) {
       // Remote only
-      mergedEntries.push(rem);
+      mergedRaw.push(rem);
       addedFromRemote++;
     } else {
       // Both exist -> compare and resolve
       if (areCoreFieldsEqual(loc, rem)) {
         // Core identical; merge histories if needed
         const mergedHistory = mergeHistories(loc.history, rem.history, null);
-        mergedEntries.push({
+        mergedRaw.push({
           ...loc,
           history: mergedHistory
         });
@@ -625,7 +662,7 @@ function mergeVaultEntries(localEntries, remoteEntries) {
         }
 
         const mergedHistory = mergeHistories(winner.history, loser.history, loser);
-        mergedEntries.push({
+        mergedRaw.push({
           ...winner,
           history: mergedHistory
         });
@@ -633,6 +670,31 @@ function mergeVaultEntries(localEntries, remoteEntries) {
       }
     }
   }
+
+  // Post-merge semantic dedup pass so pre-existing duplicates collapse cleanly
+  const dedupedByKey = new Map();
+  const mergedEntries = [];
+  for (const entry of mergedRaw) {
+    const key = getCredentialKey(entry);
+    if (!key) {
+      mergedEntries.push(entry);
+      continue;
+    }
+    const prev = dedupedByKey.get(key);
+    if (!prev) {
+      dedupedByKey.set(key, entry);
+      continue;
+    }
+    const useCurr = entry.updatedAt > prev.updatedAt ||
+      (entry.updatedAt === prev.updatedAt && String(entry.id || '') >= String(prev.id || ''));
+    const winner = useCurr ? entry : prev;
+    const loser = useCurr ? prev : entry;
+    dedupedByKey.set(key, {
+      ...winner,
+      history: mergeHistories(winner.history, loser.history, areCoreFieldsEqual(winner, loser) ? null : loser)
+    });
+  }
+  mergedEntries.push(...dedupedByKey.values());
 
   // Sort deterministically by site then id
   mergedEntries.sort((a, b) => {

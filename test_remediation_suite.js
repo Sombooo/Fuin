@@ -110,11 +110,37 @@ function check(desc, fn) {
 const DESKTOP_ROOT = path.resolve(__dirname);
 const MOBILE_ROOT = path.resolve(__dirname, '..', 'FuinMobile');
 const hasMobile = fs.existsSync(MOBILE_ROOT);
+const isFlutterMobile = hasMobile && fs.existsSync(path.join(MOBILE_ROOT, 'pubspec.yaml'));
 
 // ── 1. SEC-BUILD-01: Android Release Signing ────────────────────────────────
 console.log('\n[1. SEC-BUILD-01: Android Release Signing Configuration]');
 
-if (hasMobile) {
+if (hasMobile && isFlutterMobile) {
+  check('1.1 buildTypes.release configures release signingConfig from key.properties', () => {
+    const ktsPath = path.join(MOBILE_ROOT, 'android', 'app', 'build.gradle.kts');
+    const content = fs.readFileSync(ktsPath, 'utf8');
+    assert.ok(content.includes('create("release")'), 'signingConfigs must define release config');
+    assert.ok(content.includes('signingConfigs.getByName("release")'), 'release buildType must use release signingConfig');
+  });
+
+  check('1.2 build.gradle.kts reads keyAlias, keyPassword, storeFile, storePassword from key.properties', () => {
+    const ktsPath = path.join(MOBILE_ROOT, 'android', 'app', 'build.gradle.kts');
+    const content = fs.readFileSync(ktsPath, 'utf8');
+    assert.ok(content.includes('rootProject.file("key.properties")'), 'must read external key.properties');
+    assert.ok(content.includes('keystoreProperties.getProperty("keyAlias")'), 'must read keyAlias');
+    assert.ok(content.includes('keystoreProperties.getProperty("keyPassword")'), 'must read keyPassword');
+    assert.ok(content.includes('keystoreProperties.getProperty("storeFile")'), 'must read storeFile');
+    assert.ok(content.includes('keystoreProperties.getProperty("storePassword")'), 'must read storePassword');
+  });
+
+  check('1.3 FuinMobile .gitignore excludes keystore secrets (key.properties, *.jks, *.keystore)', () => {
+    const gitignorePath = path.join(MOBILE_ROOT, '.gitignore');
+    const content = fs.readFileSync(gitignorePath, 'utf8');
+    assert.ok(content.includes('key.properties'), 'must ignore key.properties');
+    assert.ok(content.includes('*.jks'), 'must ignore *.jks');
+    assert.ok(content.includes('*.keystore'), 'must ignore *.keystore');
+  });
+} else if (hasMobile) {
   check('1.1 buildTypes.release does NOT use debug signing config', () => {
     const gradlePath = path.join(MOBILE_ROOT, 'android', 'app', 'build.gradle');
     const content = fs.readFileSync(gradlePath, 'utf8');
@@ -147,7 +173,37 @@ if (hasMobile) {
 // ── 2. SEC-IOS-01: iOS Face ID Configuration ────────────────────────────────
 console.log('\n[2. SEC-IOS-01: iOS Face ID Configuration & Biometric Preservation]');
 
-if (hasMobile) {
+if (hasMobile && isFlutterMobile) {
+  check('2.1 Info.plist contains NSFaceIDUsageDescription', () => {
+    const plistPath = path.join(MOBILE_ROOT, 'ios', 'Runner', 'Info.plist');
+    const content = fs.readFileSync(plistPath, 'utf8');
+    assert.ok(content.includes('<key>NSFaceIDUsageDescription</key>'), 'NSFaceIDUsageDescription key must exist');
+    assert.ok(
+      content.includes('Allow Fuin Mobile to use Face ID to unlock your secure vault.'),
+      'NSFaceIDUsageDescription description must match'
+    );
+  });
+
+  check('2.2 Info.plist and AndroidManifest declare biometric & camera permissions', () => {
+    const plistPath = path.join(MOBILE_ROOT, 'ios', 'Runner', 'Info.plist');
+    const plist = fs.readFileSync(plistPath, 'utf8');
+    assert.ok(plist.includes('<key>NSCameraUsageDescription</key>'), 'NSCameraUsageDescription must be set');
+    const manifestPath = path.join(MOBILE_ROOT, 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
+    const manifest = fs.readFileSync(manifestPath, 'utf8');
+    assert.ok(manifest.includes('android.permission.USE_BIOMETRIC'), 'Android USE_BIOMETRIC permission preserved');
+    assert.ok(manifest.includes('android.permission.CAMERA'), 'Android CAMERA permission preserved');
+  });
+
+  check('2.3 Android build.gradle.kts includes biometric/credentials & disables cloud backup', () => {
+    const ktsPath = path.join(MOBILE_ROOT, 'android', 'app', 'build.gradle.kts');
+    const kts = fs.readFileSync(ktsPath, 'utf8');
+    assert.ok(kts.includes('androidx.biometric:biometric'), 'biometric dependency present');
+    assert.ok(kts.includes('androidx.credentials:credentials'), 'credentials dependency present');
+    const manifestPath = path.join(MOBILE_ROOT, 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
+    const manifest = fs.readFileSync(manifestPath, 'utf8');
+    assert.ok(manifest.includes('android:allowBackup="false"'), 'AndroidManifest must set allowBackup=false');
+  });
+} else if (hasMobile) {
   check('2.1 app.json contains NSFaceIDUsageDescription under ios.infoPlist', () => {
     const appJsonPath = path.join(MOBILE_ROOT, 'app.json');
     const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
@@ -351,7 +407,14 @@ check('8.1 Desktop app.js validates minimum 10 characters for sync password', ()
   assert.ok(content.includes('toastSyncPassMinLength'), 'shows localized min length toast');
 });
 
-if (hasMobile) {
+if (hasMobile && isFlutterMobile) {
+  check('8.2 Mobile lan_sync_service.dart uses XChaCha20-Poly1305 AEAD & bound AAD', () => {
+    const syncPath = path.join(MOBILE_ROOT, 'lib', 'services', 'lan_sync_service.dart');
+    const content = fs.readFileSync(syncPath, 'utf8');
+    assert.ok(content.includes('Xchacha20.poly1305Aead()'), 'must use XChaCha20-Poly1305 AEAD');
+    assert.ok(content.includes("'FUIN_LAN_SYNC_V1_PROTOCOL'"), 'must bind FUIN_LAN_SYNC_V1_PROTOCOL AAD');
+  });
+} else if (hasMobile) {
   check('8.2 Mobile App.js validates minimum 10 characters for sync password', () => {
     const mobileAppPath = path.join(MOBILE_ROOT, 'App.js');
     const content = fs.readFileSync(mobileAppPath, 'utf8');
@@ -365,7 +428,15 @@ if (hasMobile) {
 // ── 9. FIND-SYNC-02: Mobile Sync Password Retry Throttling ──────────────────
 console.log('\n[9. FIND-SYNC-02: Mobile Sync Password Retry Throttling]');
 
-if (hasMobile) {
+if (hasMobile && isFlutterMobile) {
+  check('9.1 Mobile lan_sync_service.dart enforces replay protection & unauthorized rejection', () => {
+    const syncPath = path.join(MOBILE_ROOT, 'lib', 'services', 'lan_sync_service.dart');
+    const content = fs.readFileSync(syncPath, 'utf8');
+    assert.ok(content.includes('_usedResponseNonces'), 'tracks seen response nonces');
+    assert.ok(content.includes('_responseNonceTtlMs'), 'prunes response nonces with TTL');
+    assert.ok(content.includes('isUnauthorized'), 'handles unauthorized pairing rejection explicitly');
+  });
+} else if (hasMobile) {
   check('9.1 Mobile App.js implements exponential backoff on wrong sync password', () => {
     const mobileAppPath = path.join(MOBILE_ROOT, 'App.js');
     const content = fs.readFileSync(mobileAppPath, 'utf8');

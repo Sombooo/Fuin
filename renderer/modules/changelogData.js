@@ -9,11 +9,54 @@
 
   const CHANGELOG_ENTRIES = [
     {
+      version: '1.0.0-beta.15',
+      tag: 'v1.0.0-beta.15',
+      date: 'Aralık 2026',
+      dateEn: 'December 2026',
+      isCurrent: true,
+      title: 'Atelier 3 Panelli Masaüstü Arayüzü, Mobil Uyumlu Kilit Ekranı & Akıllı LAN Eşitleme',
+      titleEn: 'Atelier 3-Pane Desktop UI, Mobile-Harmonized Lock Screen & Smarter LAN Sync',
+      summary: 'Masaüstü arayüzü mobil sürümle aynı Warm Dark/Paper tasarım diline, 3 panelli (Kenar Çubuğu · Liste · Detay İnceleyici) çalışma düzenine ve birleştirilmiş kilit ekranına kavuşur; LAN P2P eşitleme yineleme koruması ve ayar katman hiyerarşisi güçlendirilir.',
+      summaryEn: 'Brings the Atelier 3-pane workspace (Sidebar · List · Detail Inspector), a Mobile-harmonized Lock Screen, unified Geist Sans/Mono typography, stronger LAN P2P duplicate prevention, and cleaner modal/settings hierarchy to Desktop.',
+      highlights: [
+        {
+          badge: 'ui',
+          badgeText: 'ATELIER ARAYÜZ',
+          badgeTextEn: 'ATELIER UI',
+          icon: 'layers',
+          title: '3 Panelli Masaüstü Düzeni & Mobil Uyumlu Kilit Ekranı',
+          titleEn: '3-Pane Desktop Workspace & Mobile-Harmonized Lock Screen',
+          desc: '42×42 altıgen amblemli sade kilit ekranı ("Kilidi Aç" / "Unlock" & çerçevesiz Touch ID), 8pt/4pt boşluk düzeni, kenar çubuğu–liste–detay bölünmüş görünüm ve daha net Ayarlar katman kontrastı eklendi.',
+          descEn: 'Introduces a unified lock screen with 42×42 hexagon emblem, natural-case Unlock button, borderless Touch ID, 8pt/4pt spacing rhythm, 3-pane vault navigation, and clearer Settings surface contrast.'
+        },
+        {
+          badge: 'sync',
+          badgeText: 'LAN P2P EŞİTLEME',
+          badgeTextEn: 'LAN P2P SYNC',
+          icon: 'refresh',
+          title: 'Çift Yönlü Eşitlemede Tür Bazlı Tekilleştirme Sertleştirmesi',
+          titleEn: 'Type-Aware Deduplication Hardening in Two-Way LAN Sync',
+          desc: 'Masaüstü ve Flutter Mobil eşitlemesinde giriş, kart, güvenli not, SSH anahtarı ve Passkey kayıtlarının çakışma veya mükerrer kopya oluşturmaması için tür bazlı benzersiz anahtar tekilleştirmesi eklendi.',
+          descEn: 'Hardens LAN sync deduplication across Desktop and Flutter Mobile with explicit per-type keys for logins, cards, notes, SSH keys, and Passkeys while preserving tombstone deletions.'
+        },
+        {
+          badge: 'ux',
+          badgeText: 'MODALLAR & ERİŞİLEBİLİRLİK',
+          badgeTextEn: 'MODALS & A11Y',
+          icon: 'sparkles',
+          title: 'Kurtarma Anahtarı Düzeni, Esnek Modallar & GPU Dostu Hareket',
+          titleEn: 'Recovery Key Split Footer, Scrollable Modals & GPU-Safe Motion',
+          desc: 'Kurtarma Anahtarı yenileme penceresindeki "Acil Durum Kiti İndir" ve "Kaydettim, Kapat" butonları yan yana hizalandı; sabit başlık/alt çubuklu kaydırılabilir modal yapısı ve prefers-reduced-motion desteği güçlendirildi.',
+          descEn: 'Aligns Emergency Kit and Close actions side by side in the Recovery Key modal, upgrades modals to fixed header/footer scroll containers, and enforces prefers-reduced-motion compliance.'
+        }
+      ]
+    },
+    {
       version: '1.0.0-beta.14',
       tag: 'v1.0.0-beta.14',
       date: 'Aralık 2026',
       dateEn: 'December 2026',
-      isCurrent: true,
+      isCurrent: false,
       title: 'WebAuthn Passkeys, Kuantum-Sonrası Hibrit İmzalar, SSH Agent & KDBX 4.0',
       titleEn: 'WebAuthn Passkeys, Post-Quantum Hybrid Signatures, SSH Agent & KDBX 4.0',
       summary: 'Masaüstü ve Android 14+ için tam çevrimdışı WebAuthn/FIDO2 Passkey desteği (ES256, EdDSA ve RFC 9964 ML-DSA), yerleşik SSH Agent, tam KDBX 4.0 içe/dışa aktarım, libsodium bellek koruması ve zorunlu Hibrit Ed25519 + ML-DSA-65 sürüm imzalama eklenir.',

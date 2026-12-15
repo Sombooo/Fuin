@@ -4,16 +4,16 @@
    ═══════════════════════════════════════════════════════════════════ */
 
 :root {
-  --ac-bright: #4b8260;
+  --ac-bright: #2d5a3f;
   --ac-tint: rgba(61, 107, 79, 0.12);
-  --amber-tint: rgba(176, 112, 32, 0.13);
-  --red-tint: rgba(160, 52, 42, 0.12);
+  --amber-tint: rgba(176, 112, 32, 0.12);
+  --red-tint: rgba(160, 52, 42, 0.10);
 }
 
 [data-theme="dark"] {
   --ac-bright: #6bb382;
   --ac-tint: rgba(90, 154, 110, 0.14);
-  --amber-tint: rgba(200, 128, 64, 0.15);
+  --amber-tint: rgba(212, 152, 42, 0.14);
   --red-tint: rgba(212, 90, 74, 0.14);
 }
 
@@ -29,55 +29,18 @@ body.layout-atelier #app :is(input, select, textarea):focus-visible {
   box-shadow: none;
 }
 
-body.layout-atelier #app button:focus-visible {
-  outline: 2px solid var(--ac);
-  outline-offset: 2px;
+body.layout-atelier #app :is(button, a, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 1.5px solid var(--ac);
+  outline-offset: 1px;
 }
 
 /* ── PANE 1: WARM PAPER SIDEBAR ── */
 body.layout-atelier .sidebar {
-  width: 236px;
+  width: 240px;
   padding: 12px;
   gap: 12px;
   background: var(--paper);
   border-right: 1px solid var(--b);
-}
-
-body.layout-atelier .vault-card {
-  background: var(--card);
-  border: 1px solid var(--b);
-  border-radius: 6px;
-  padding: 12px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-body.layout-atelier .vault-hex {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  background: var(--ac-tint);
-  border: 1px solid var(--ac);
-  color: var(--ac);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-body.layout-atelier .vault-title {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--text);
-}
-
-body.layout-atelier .vault-meta {
-  font-size: 12px;
-  color: var(--mu);
-  line-height: 1.3;
 }
 
 body.layout-atelier .sidebar-scroll {
@@ -99,10 +62,11 @@ body.layout-atelier .sidebar-section {
 }
 
 body.layout-atelier .sidebar-label {
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 11px;
+  font-weight: 600;
   color: var(--mu);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   padding: 0 8px;
   margin-bottom: 4px;
@@ -114,15 +78,24 @@ body.layout-atelier .nav-divider {
 }
 
 body.layout-atelier .nav-item {
+  position: relative;
   height: 32px;
   padding: 0 8px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-family: var(--sans);
   font-size: 13px;
   font-weight: 500;
   color: var(--mu);
   gap: 8px;
-  transition: background .12s, color .12s, border-color .12s;
+  white-space: nowrap;
+  transition: background-color .12s ease, color .12s ease, border-color .12s ease;
+}
+
+body.layout-atelier .nav-item > span:not(.icon):not(.nav-count):not(.nav-badge-warn) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 body.layout-atelier .nav-item:hover {
@@ -139,18 +112,23 @@ body.layout-atelier .nav-item.active {
   font-weight: 600;
 }
 
+[data-theme="dark"] body.layout-atelier .nav-item.active,
+[data-theme="dark"] body.layout-atelier .nav-item.active .nav-count {
+  color: var(--ac-bright);
+}
+
 body.layout-atelier .nav-item .icon {
   width: 16px;
 }
 
 body.layout-atelier .nav-sub-item {
-  height: 32px;
-  padding: 0 8px 0 16px;
+  height: 30px;
+  padding: 0 8px 0 24px;
   font-size: 12.5px;
 }
 
 body.layout-atelier .nav-sub-item.active {
-  padding-left: 14px;
+  padding-left: 22px;
 }
 
 body.layout-atelier .nav-count {
@@ -172,11 +150,11 @@ body.layout-atelier .nav-badge-warn {
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
-  color: var(--amber);
+  color: var(--amber-text);
   background: var(--amber-tint);
   border: 1px solid var(--amber);
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   line-height: 18px;
 }
 
@@ -184,7 +162,7 @@ body.layout-atelier .tag-wrap {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 0 4px;
+  padding: 0 8px;
 }
 
 body.layout-atelier .tag-pill {
@@ -192,12 +170,12 @@ body.layout-atelier .tag-pill {
   font-size: 12px;
   font-weight: 500;
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid var(--b);
   background: var(--bg);
   color: var(--mu);
   cursor: pointer;
-  transition: border-color .12s, color .12s, background .12s;
+  transition: border-color .12s ease, color .12s ease, background-color .12s ease;
 }
 
 body.layout-atelier .tag-pill:hover {
@@ -216,75 +194,10 @@ body.layout-atelier .sidebar-bottom {
   gap: 8px;
 }
 
-body.layout-atelier .health-mini {
-  width: 100%;
-  text-align: left;
-  background: var(--card);
-  border: 1px solid var(--b);
-  border-radius: 6px;
-  padding: 12px;
-  color: var(--text);
-  font-family: var(--sans);
-  cursor: pointer;
-  transition: border-color .12s;
-}
-
-body.layout-atelier .health-mini:hover {
-  border-color: var(--ac);
-}
-
-body.layout-atelier .health-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 8px;
-}
-
-body.layout-atelier .health-title {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-body.layout-atelier .health-val {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ac);
-}
-
-body.layout-atelier .health-val.warn {
-  color: var(--amber);
-}
-
-body.layout-atelier .health-bar {
-  height: 4px;
-  border-radius: 4px;
-  background: var(--b);
-  overflow: hidden;
-}
-
-body.layout-atelier .health-fill {
-  width: 100%;
-  height: 100%;
-  background: var(--ac);
-  transition: width .2s, background .2s;
-}
-
-body.layout-atelier .health-fill.warn {
-  background: var(--amber);
-}
-
-body.layout-atelier .health-sub {
-  font-size: 12px;
-  color: var(--mu);
-  margin-top: 8px;
-}
-
 body.layout-atelier .btn-sync-side {
-  height: 32px;
+  height: 34px;
   padding: 0 12px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid var(--ac);
   background: var(--ac-tint);
   color: var(--ac);
@@ -301,9 +214,9 @@ body.layout-atelier .btn-sync-side:hover {
 }
 
 body.layout-atelier .btn-lock-side {
-  height: 32px;
+  height: 34px;
   padding: 0 12px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
@@ -318,7 +231,7 @@ body.layout-atelier #view-passwords {
 }
 
 body.layout-atelier .pane-list {
-  width: 326px;
+  width: 328px;
   flex-shrink: 0;
   background: var(--bg);
   border-right: 1px solid var(--b);
@@ -342,9 +255,9 @@ body.layout-atelier .pane-list .search-wrap {
 }
 
 body.layout-atelier .pane-list .search-wrap input {
-  height: 32px;
-  padding: 0 44px 0 32px;
-  border-radius: 4px;
+  height: 34px;
+  padding: 0 56px 0 32px;
+  border-radius: 6px;
   font-family: var(--sans);
   font-size: 13px;
   font-weight: 500;
@@ -369,13 +282,15 @@ body.layout-atelier .pane-list .kbd {
 }
 
 body.layout-atelier .pane-list .btn-add {
-  height: 32px;
+  height: 34px;
   padding: 0 12px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-family: var(--sans);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 body.layout-atelier .list-subbar {
@@ -393,6 +308,7 @@ body.layout-atelier .list-sub-left {
   display: flex;
   align-items: baseline;
   gap: 4px;
+  flex: 1;
   min-width: 0;
 }
 
@@ -423,37 +339,39 @@ body.layout-atelier .list-sub-controls {
 }
 
 body.layout-atelier .sort-select {
-  height: 24px;
+  height: 28px;
   padding: 0 8px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid var(--b);
   background: var(--paper);
   color: var(--text);
   font-family: var(--sans);
   font-size: 11.5px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 body.layout-atelier .btn-empty-trash {
-  height: 24px;
+  height: 28px;
   padding: 0 8px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid var(--red);
   background: var(--red-tint);
-  color: var(--red);
+  color: var(--red-text);
   font-family: var(--sans);
   font-size: 11.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 body.layout-atelier #recoveryMigrationBanner {
-  margin: 8px 8px 0;
+  margin: 12px 12px 0;
   padding: 8px 12px;
 }
 
 body.layout-atelier .pw-list-wrap {
-  padding: 8px;
+  padding: 12px;
   gap: 8px;
 }
 
@@ -462,7 +380,7 @@ body.layout-atelier .pw-card {
   text-align: left;
   background: var(--card);
   border: 1px solid var(--b);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 12px;
   display: flex;
   align-items: center;
@@ -470,7 +388,8 @@ body.layout-atelier .pw-card {
   cursor: pointer;
   opacity: 1;
   animation: none;
-  transition: border-color .12s, background .12s;
+  will-change: auto;
+  transition: border-color .12s ease, background-color .12s ease;
 }
 
 body.layout-atelier .pw-card:hover {
@@ -492,9 +411,9 @@ body.layout-atelier .pw-icon {
   background: var(--paper);
   border: 1px solid var(--b);
   color: var(--ac);
-  font-family: var(--mono);
-  font-size: 12.5px;
-  font-weight: 600;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -516,6 +435,7 @@ body.layout-atelier .pw-site {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-bottom: 0;
 }
 
 body.layout-atelier .pw-site-left {
@@ -523,6 +443,15 @@ body.layout-atelier .pw-site-left {
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+body.layout-atelier .fav-star {
+  margin-right: 2px;
+}
+
+body.layout-atelier .reprompt-badge,
+body.layout-atelier .insecure-http-badge {
+  margin-left: 2px;
 }
 
 body.layout-atelier .pw-site-name {
@@ -555,13 +484,14 @@ body.layout-atelier .pill-row {
 }
 
 body.layout-atelier .atelier-pill {
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 10px;
   font-weight: 600;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   flex-shrink: 0;
   line-height: 1.3;
+  white-space: nowrap;
 }
 
 body.layout-atelier .pill-sage {
@@ -572,13 +502,13 @@ body.layout-atelier .pill-sage {
 
 body.layout-atelier .pill-amber {
   background: var(--amber-tint);
-  color: var(--amber);
+  color: var(--amber-text);
   border: 1px solid var(--amber);
 }
 
 body.layout-atelier .pill-red {
   background: var(--red-tint);
-  color: var(--red);
+  color: var(--red-text);
   border: 1px solid var(--red);
 }
 
@@ -592,6 +522,7 @@ body.layout-atelier .pill-mu {
 body.layout-atelier .pane-detail {
   flex: 1;
   min-width: 0;
+  container: detail-pane / inline-size;
   background: var(--bg);
   overflow-y: auto;
   padding: 24px 32px;
@@ -607,7 +538,7 @@ body.layout-atelier .pane-detail::-webkit-scrollbar-track {
 
 body.layout-atelier .pane-detail::-webkit-scrollbar-thumb {
   background: var(--b);
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 body.layout-atelier .pane-detail::-webkit-scrollbar-thumb:hover {
@@ -648,13 +579,18 @@ body.layout-atelier .detail-empty-sub {
 body.layout-atelier .trash-banner {
   background: var(--red-tint);
   border: 1px solid var(--red);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 12px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+body.layout-atelier .trash-banner > div:first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 body.layout-atelier .trash-banner-text {
@@ -673,20 +609,27 @@ body.layout-atelier .trash-banner-actions {
   display: flex;
   gap: 8px;
   flex-shrink: 0;
+  flex-wrap: nowrap;
 }
 
 body.layout-atelier .detail-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 body.layout-atelier .detail-id {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+body.layout-atelier .detail-id > div:last-child {
+  flex: 1;
   min-width: 0;
 }
 
@@ -697,7 +640,7 @@ body.layout-atelier .detail-emblem {
   background: var(--card);
   border: 1px solid var(--b);
   color: var(--ac);
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 16px;
   font-weight: 700;
   display: flex;
@@ -727,24 +670,27 @@ body.layout-atelier .detail-sub {
 body.layout-atelier .detail-btns {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 body.layout-atelier .act-btn-atelier {
   height: 32px;
   padding: 0 12px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid var(--b);
   background: var(--paper);
   color: var(--text);
   font-family: var(--sans);
   font-size: 12.5px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: border-color .12s, color .12s, background .12s;
+  transition: border-color .12s ease, color .12s ease, background-color .12s ease;
 }
 
 body.layout-atelier .act-btn-atelier:hover {
@@ -754,7 +700,7 @@ body.layout-atelier .act-btn-atelier:hover {
 
 body.layout-atelier .act-btn-atelier.is-fav {
   border-color: var(--amber);
-  color: var(--amber);
+  color: var(--amber-text);
   background: var(--amber-tint);
 }
 
@@ -778,7 +724,7 @@ body.layout-atelier .act-btn-atelier.primary:hover {
 body.layout-atelier .atelier-card {
   background: var(--paper);
   border: 1px solid var(--b);
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
 }
 
@@ -801,12 +747,12 @@ body.layout-atelier .kv-left {
 }
 
 body.layout-atelier .kv-label {
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 11px;
   font-weight: 600;
   color: var(--mu);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   margin-bottom: 4px;
   display: flex;
   align-items: center;
@@ -819,6 +765,14 @@ body.layout-atelier .kv-val {
   font-weight: 500;
   color: var(--text);
   overflow-wrap: anywhere;
+  user-select: text;
+}
+
+body.layout-atelier .kv-val.note-text {
+  color: var(--mu);
+  font-weight: 400;
+  white-space: pre-wrap;
+  line-height: 1.55;
 }
 
 body.layout-atelier .kv-val.mono {
@@ -832,7 +786,7 @@ body.layout-atelier .kv-val.url-safe {
 }
 
 body.layout-atelier .kv-val.url-http {
-  color: var(--amber);
+  color: var(--amber-text);
 }
 
 body.layout-atelier .kv-actions {
@@ -840,21 +794,23 @@ body.layout-atelier .kv-actions {
   gap: 8px;
   flex-shrink: 0;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 body.layout-atelier .mini-btn {
   height: 32px;
   padding: 0 12px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid var(--b);
   background: var(--card);
   color: var(--text);
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
-  transition: border-color .12s, color .12s;
+  transition: border-color .12s ease, color .12s ease;
 }
 
 body.layout-atelier .mini-btn:hover {
@@ -901,6 +857,9 @@ body.layout-atelier .str-label {
   font-size: 12px;
   font-weight: 500;
 }
+body.layout-atelier .str-label.strong { color: var(--ac); }
+body.layout-atelier .str-label.medium { color: var(--amber-text); }
+body.layout-atelier .str-label.weak   { color: var(--red-text); }
 
 body.layout-atelier .totp-wrap {
   display: flex;
@@ -915,6 +874,7 @@ body.layout-atelier .totp-digits {
   font-weight: 600;
   letter-spacing: 0.14em;
   color: var(--ac);
+  user-select: text;
 }
 
 body.layout-atelier .ring-box {
@@ -941,9 +901,10 @@ body.layout-atelier .note-pre {
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  user-select: text;
   background: var(--bg);
   border: 1px solid var(--b);
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 12px;
   margin-top: 8px;
   color: var(--text);
@@ -994,6 +955,7 @@ body.layout-atelier .hist-row code {
   font-family: var(--mono);
   color: var(--text);
   overflow-wrap: anywhere;
+  user-select: text;
 }
 
 body.layout-atelier .footer-meta {
@@ -1003,7 +965,7 @@ body.layout-atelier .footer-meta {
   flex-wrap: wrap;
   font-size: 12px;
   color: var(--mu);
-  padding: 0 4px;
+  padding: 0;
 }
 
 /* ── FULL-WIDTH WORKSPACE VIEWS (Health, IO, Security, Settings) ── */
@@ -1039,15 +1001,16 @@ body.layout-atelier #view-settings .sticky-nav {
 body.layout-atelier .jump-pill {
   height: 32px;
   padding: 0 12px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid var(--b);
   background: var(--paper);
   color: var(--mu);
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
-  transition: border-color .12s, background .12s, color .12s;
+  transition: border-color .12s ease, background-color .12s ease, color .12s ease;
 }
 
 body.layout-atelier .jump-pill:hover,
@@ -1064,7 +1027,7 @@ body.layout-atelier #view-health .health-grid {
 
 body.layout-atelier #view-health .h-card {
   background: var(--paper);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 16px;
   text-align: left;
 }
@@ -1078,7 +1041,18 @@ body.layout-atelier .ws-head {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+body.layout-atelier .ws-head > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+body.layout-atelier .ws-head > button,
+body.layout-atelier .ws-head > .act-btn-atelier {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 body.layout-atelier .ws-title {
@@ -1098,15 +1072,16 @@ body.layout-atelier .ws-sub {
 body.layout-atelier .kpi-card {
   background: var(--paper);
   border: 1px solid var(--b);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 16px;
 }
 
 body.layout-atelier .kpi-label {
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 11px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--mu);
 }
 
@@ -1141,13 +1116,15 @@ body.layout-atelier .atelier-card-head {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 body.layout-atelier .atelier-card-title {
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 body.layout-atelier .issue-row {
@@ -1202,7 +1179,7 @@ body.layout-atelier #view-io .io-grid {
 
 body.layout-atelier #view-io .io-card {
   background: var(--paper);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -1232,6 +1209,10 @@ body.layout-atelier #view-io .io-title {
   flex-wrap: wrap;
 }
 
+body.layout-atelier #view-io .io-card:not(.io-card-full) .io-title {
+  flex-wrap: nowrap;
+}
+
 body.layout-atelier #view-io .io-sub {
   font-family: var(--sans);
   font-size: 12.5px;
@@ -1256,8 +1237,28 @@ body.layout-atelier #view-io .warn-box {
   margin-top: 0;
 }
 
+body.layout-atelier #view-settings .settings-page-title {
+  margin-bottom: 0;
+}
+
 body.layout-atelier #view-settings .io-card {
   background: var(--paper);
+  border-radius: 8px;
+}
+
+body.layout-atelier #view-settings .settings-select,
+body.layout-atelier #view-settings .settings-status-pill,
+body.layout-atelier #view-settings .quiet-spec-item,
+body.layout-atelier #view-settings .device-card,
+body.layout-atelier #view-settings .ext-browsers-box,
+body.layout-atelier #view-settings .btn-io:not(.pri) {
+  background: var(--card);
+}
+
+body.layout-atelier #view-settings .device-icon-wrap,
+body.layout-atelier #view-settings .ssh-cmd-code,
+body.layout-atelier #view-settings .paired-empty-card {
+  background: var(--bg);
 }
 
 body.layout-atelier #view-settings .settings-section-title {
@@ -1269,13 +1270,17 @@ body.layout-atelier #view-settings .settings-section-title {
 body.layout-atelier .overlay:not(#overlaySyncPass) .modal {
   background: var(--paper);
   border: 1px solid var(--b);
-  border-radius: 6px;
+  border-radius: 8px;
+}
+
+body.layout-atelier #addOverlay .modal {
+  max-width: 512px;
 }
 
 body.layout-atelier .overlay:not(#overlaySyncPass) .modal-head {
   background: var(--card);
   border-bottom: 1px solid var(--b);
-  padding: 12px 20px;
+  padding: 14px 24px;
 }
 
 body.layout-atelier .overlay:not(#overlaySyncPass) .modal-title {
@@ -1286,17 +1291,53 @@ body.layout-atelier .overlay:not(#overlaySyncPass) .modal-title {
 body.layout-atelier .overlay:not(#overlaySyncPass) .modal-footer {
   background: var(--card);
   border-top: 1px solid var(--b);
-  padding: 12px 20px;
+  padding: 14px 24px;
   justify-content: center;
 }
 
+body.layout-atelier .overlay:not(#overlaySyncPass) .modal-footer.modal-footer-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  justify-content: stretch;
+}
+
+body.layout-atelier .overlay:not(#overlaySyncPass) .modal-footer.modal-footer-split .btn-cancel,
+body.layout-atelier .overlay:not(#overlaySyncPass) .modal-footer.modal-footer-split .btn-save {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  height: auto;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
 /* ── RESPONSIVE COMPACT WIDTH (minWidth: 860px safe) ── */
+@container detail-pane (max-width: 540px) {
+  body.layout-atelier .detail-head,
+  body.layout-atelier .trash-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  body.layout-atelier .detail-btns,
+  body.layout-atelier .trash-banner-actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 900px) {
+  body.layout-atelier .atelier-card-head {
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 1020px) {
   body.layout-atelier .sidebar {
-    width: 204px;
+    width: 208px;
   }
   body.layout-atelier .pane-list {
-    width: 268px;
+    width: 272px;
   }
   body.layout-atelier .pane-detail {
     padding: 20px;
@@ -1307,15 +1348,7 @@ body.layout-atelier .overlay:not(#overlaySyncPass) .modal-footer {
   body.layout-atelier #view-settings {
     padding: 20px 24px 40px !important;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  body.layout-atelier *,
-  body.layout-atelier *::before,
-  body.layout-atelier *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  body.layout-atelier #view-settings .sticky-nav {
+    top: -20px;
   }
 }

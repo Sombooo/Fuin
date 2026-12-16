@@ -67,6 +67,7 @@ const JS_TARGETS = [
   'renderer/modules/changelogData.js',
   'renderer/modules/whatsNewController.js',
   'renderer/modules/backupController.js',
+  'renderer/modules/atelierInspector.js',
   'browser-extension/background.js',
   'browser-extension/content.js',
   'browser-extension/passkey-bridge.js',
@@ -155,6 +156,7 @@ check('package.json build.files includes main/**/*, services/**/*, and renderer/
   assert.ok(files.includes('main/**/*'), 'package.json build.files must include "main/**/*"');
   assert.ok(files.includes('services/**/*'), 'package.json build.files must include "services/**/*"');
   assert.ok(files.includes('renderer/**/*'), 'package.json build.files must include "renderer/**/*"');
+  assert.ok(files.includes('!tests/**/*'), 'package.json build.files must exclude "!tests/**/*"');
 });
 
 console.log('\n═══════════════════════════════════════════════════════════════════');

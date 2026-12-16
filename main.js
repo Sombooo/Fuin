@@ -132,6 +132,16 @@ function createWindow() {
   mainWindow.webContents?.on?.('will-redirect', (e) => e.preventDefault());
   mainWindow.webContents?.on?.('will-attach-webview', (e) => e.preventDefault());
   mainWindow.webContents?.setWindowOpenHandler?.(() => ({ action: 'deny' }));
+  mainWindow.webContents?.on?.('context-menu', (_event, params) => {
+    try {
+      if (!Menu || typeof Menu.buildFromTemplate !== 'function') return;
+      const lang = typeof trayManager?.getLanguage === 'function' ? trayManager.getLanguage() : 'tr';
+      const template = buildContextMenuTemplate(params, lang);
+      if (template.length > 0) {
+        Menu.buildFromTemplate(template).popup({ window: mainWindow });
+      }
+    } catch {}
+  });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   
   mainWindow.on('focus', () => {
@@ -781,6 +791,34 @@ function saveRecoveryPairSync(arg1, arg2, arg3, arg4) {
 }
 
 // FAZ 3 — TOUCH ID & SAFE STORAGE
+let lastTouchIdError = null;
+
+function buildContextMenuTemplate(params, lang = 'tr') {
+  const p = params && typeof params === 'object' ? params : {};
+  const isEn = lang === 'en';
+  const flags = p.editFlags && typeof p.editFlags === 'object' ? p.editFlags : {};
+  const hasSelection = typeof p.selectionText === 'string' && p.selectionText.trim().length > 0;
+  const template = [];
+
+  if (p.isEditable) {
+    const isPassword = p.inputFieldType === 'password';
+    if (!isPassword) {
+      template.push(
+        { label: isEn ? 'Cut' : 'Kes', role: 'cut', enabled: flags.canCut !== undefined ? Boolean(flags.canCut) : hasSelection },
+        { label: isEn ? 'Copy' : 'Kopyala', role: 'copy', enabled: flags.canCopy !== undefined ? Boolean(flags.canCopy) : hasSelection }
+      );
+    }
+    template.push(
+      { label: isEn ? 'Paste' : 'Yapıştır', role: 'paste', enabled: flags.canPaste !== undefined ? Boolean(flags.canPaste) : true },
+      { type: 'separator' },
+      { label: isEn ? 'Select All' : 'Tümünü Seç', role: 'selectAll', enabled: flags.canSelectAll !== undefined ? Boolean(flags.canSelectAll) : true }
+    );
+  } else if (hasSelection) {
+    template.push({ label: isEn ? 'Copy' : 'Kopyala', role: 'copy' });
+  }
+  return template;
+}
+
 ipcMain.handle('check-touchid-available', () => {
   if (process.platform !== 'darwin') return false;
   if (!safeStorage.isEncryptionAvailable()) return false;
@@ -793,39 +831,78 @@ ipcMain.handle('check-touchid-available', () => {
   }
 });
 
+ipcMain.handle('get-touchid-status', (event) => {
+  assertTrustedIpcSender(event);
+  const supported = process.platform === 'darwin';
+  let encryptionAvailable = false;
+  let canPrompt = false;
+  let keySaved = false;
+  try { encryptionAvailable = Boolean(safeStorage?.isEncryptionAvailable?.()); } catch {}
+  try { canPrompt = supported && Boolean(systemPreferences?.canPromptTouchID?.()); } catch {}
+  try { keySaved = fs.existsSync(path.join(app.getPath('userData'), 'fuin.touchid.enc')); } catch {}
+  return { supported, canPrompt, encryptionAvailable, keySaved, lastError: lastTouchIdError };
+});
+
 ipcMain.handle('touchid-unlock', async (event) => {
   assertTrustedIpcSender(event);
-  if (process.platform !== 'darwin') return null;
+  if (process.platform !== 'darwin') {
+    lastTouchIdError = 'unsupported-platform';
+    return null;
+  }
   try {
     // 1. Önce biyometrik doğrula — başarısızsa anahtar asla okunmaz
     await systemPreferences.promptTouchID('Fuin kasanızı açmak için Touch ID kullanın');
-    
+  } catch (e) {
+    lastTouchIdError = 'biometric-canceled';
+    return null;
+  }
+  try {
     // 2. Sadece biyometrik başarılıysa anahtarı oku
     const p = path.join(app.getPath('userData'), 'fuin.touchid.enc');
-    if (!fs.existsSync(p)) return null;
+    if (!fs.existsSync(p)) {
+      lastTouchIdError = 'missing-key-file';
+      return null;
+    }
     const buf = fs.readFileSync(p);
-    return safeStorage.decryptString(buf);
+    const decrypted = safeStorage.decryptString(buf);
+    lastTouchIdError = null;
+    return decrypted;
   } catch (e) {
-    return null; // biyometrik reddedildi veya hata
+    lastTouchIdError = 'keychain-denied';
+    return null; // Anahtar Zinciri erişimi reddedildi veya bozuk
   }
 });
 
 ipcMain.handle('save-touchid-key', (event, key) => {
   assertTrustedIpcSender(event);
   if (!isUnlocked) {
+    lastTouchIdError = 'locked';
     throw new Error('Vault is locked');
   }
-  if (process.platform !== 'darwin' || !safeStorage.isEncryptionAvailable()) {
+  if (process.platform !== 'darwin') {
+    lastTouchIdError = 'unsupported-platform';
+    return false;
+  }
+  if (!safeStorage.isEncryptionAvailable()) {
+    lastTouchIdError = 'safe-storage-unavailable';
     return false;
   }
   try {
-    if (!systemPreferences.canPromptTouchID()) return false;
-    if (typeof key !== 'string' || key.length === 0) return false;
+    if (!systemPreferences.canPromptTouchID()) {
+      lastTouchIdError = 'touchid-unavailable';
+      return false;
+    }
+    if (typeof key !== 'string' || key.length === 0) {
+      lastTouchIdError = 'invalid-key';
+      return false;
+    }
     const buf = safeStorage.encryptString(key);
     const p = path.join(app.getPath('userData'), 'fuin.touchid.enc');
     writeAtomicSync(p, buf, { mode: 0o600 });
+    lastTouchIdError = null;
     return true;
   } catch (e) {
+    lastTouchIdError = 'keychain-denied';
     return false;
   }
 });
@@ -835,6 +912,7 @@ ipcMain.handle('clear-touchid-key', (event) => {
   try {
     const p = path.join(app.getPath('userData'), 'fuin.touchid.enc');
     if (fs.existsSync(p)) fs.unlinkSync(p);
+    lastTouchIdError = null;
     return true;
   } catch (e) {
     return false;
@@ -1529,7 +1607,7 @@ ipcMain.handle('copy-secure', (event, text, durationMs = 30000) => {
     try {
       const current = clipboard.readText();
       const currentHash = crypto.createHash('sha256').update(String(current)).digest('hex');
-      if (lastCopiedHash && currentHash === lastCopiedHash) {
+      if (lastCopiedHash && safeCompare(currentHash, lastCopiedHash)) {
         clipboard.writeText('');
         if (isWindowInactive()) {
           trayManager.showNotification('clipboardCleared');
@@ -1548,7 +1626,7 @@ ipcMain.handle('cancel-clipboard-clear', () => {
   try {
     const current = clipboard.readText();
     const currentHash = crypto.createHash('sha256').update(String(current)).digest('hex');
-    if (lastCopiedHash && currentHash === lastCopiedHash) {
+    if (lastCopiedHash && safeCompare(currentHash, lastCopiedHash)) {
       clipboard.writeText('');
     }
   } catch {}
@@ -3083,6 +3161,7 @@ if (typeof module !== 'undefined' && module.exports) {
     isValidSha256Hex,
     isTrustedUpdateRedirectUrl,
     parseSha256FromChecksumsText,
-    fetchExpectedSha256FromChecksumsUrl
+    fetchExpectedSha256FromChecksumsUrl,
+    buildContextMenuTemplate
   };
 }

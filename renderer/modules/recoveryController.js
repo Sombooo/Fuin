@@ -51,6 +51,7 @@
     const newPwInp = document.getElementById('newPwInp');
     if (newPwInp) newPwInp.value = '';
     document.getElementById('forgotOverlay')?.classList.add('open');
+    setTimeout(() => { if (recInp && typeof recInp.focus === 'function') recInp.focus(); }, 80);
   }
 
   function onLanguageChanged(t) {

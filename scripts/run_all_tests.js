@@ -2,8 +2,12 @@
 'use strict';
 
 /**
- * FUIN - Unified Test Runner
- * Executes all static, adversarial, cryptographic, sync, and storage suites.
+ * FUIN - Domain-Organized Unified Test Runner
+ * Supports:
+ *   node scripts/run_all_tests.js              (all 40 domain suites)
+ *   node scripts/run_all_tests.js --fast       (fast PR/dev smoke gate across all domains)
+ *   node scripts/run_all_tests.js --fuzz       (deterministic parser fuzzing suite)
+ *   node scripts/run_all_tests.js --domain=ui  (run a single domain folder)
  */
 
 const { spawnSync } = require('child_process');
@@ -12,63 +16,102 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 
-const TEST_FILES = [
-  'test_master_adversarial_security_suite.js',
-  'test_cloudflare_security_audit.js',
-  'test_cryptographic_standards_and_kat.js',
-  'test_sync_lan_pairing.js',
-  'test_sync_lan_merge.js',
-  'test_importers_adversarial.js',
-  'test_importers.js',
-  'test_totp_engine.js',
-  'test_password_generator.js',
-  'test_bitwarden_grade_features.js',
-  'test_browser_extension_security_deep.js',
-  'test_browser_extension_remediations.js',
-  'test_remediation_suite.js',
-  'test_challenger_durability_wal.js',
-  'test_recovery_atomicity.js',
-  'test_native_host_and_storage.js',
-  'test_challenger_storage_kdf.js',
-  'test_challenger_ui_polish.js',
-  'test_adversarial_challenger_1.js',
-  'test_adversarial_remediation_challenge.js',
-  'test_autofill_heuristics_and_shortcuts.js',
-  'test_whats_new_changelog.js',
-  'test_cybersecurity_enterprise_grade.js',
-  'test_phase3_1_remediation.js',
-  'test_sync_roundtrip.js',
-  'test_sync_v2_phase1.js',
-  'test_sync_v2_phase2.js',
-  'test_sync_v2_phase3.js',
-  'test_sync_v2_phase4.js',
-  'test_updater_sha256.js',
-  'test_change_master_password.js',
-  'test_local_isolation_hardening.js',
-  'test_security_audit_desktop_core.js',
-  'test_prelaunch_audit_remediations.js',
-  'test_threat_model_hardenings.js',
-  'test_kdbx_and_vault_format.js',
-  'test_memory_and_custom_fields.js',
-  'test_ssh_agent.js',
-  'test_passkey_webauthn.js'
+const DOMAIN_SUITES = [
+  // crypto
+  { domain: 'crypto', file: 'tests/crypto/test_cryptographic_standards_and_kat.js', fast: true },
+  { domain: 'crypto', file: 'tests/crypto/test_password_generator.js', fast: true },
+  { domain: 'crypto', file: 'tests/crypto/test_totp_engine.js', fast: true },
+  { domain: 'crypto', file: 'tests/crypto/test_memory_and_custom_fields.js', fast: true },
+  { domain: 'crypto', file: 'tests/crypto/test_kdbx_and_vault_format.js', fast: false },
+
+  // storage
+  { domain: 'storage', file: 'tests/storage/test_challenger_durability_wal.js', fast: true },
+  { domain: 'storage', file: 'tests/storage/test_recovery_atomicity.js', fast: false },
+  { domain: 'storage', file: 'tests/storage/test_challenger_storage_kdf.js', fast: false },
+  { domain: 'storage', file: 'tests/storage/test_change_master_password.js', fast: false },
+
+  // sync
+  { domain: 'sync', file: 'tests/sync/test_sync_lan_pairing.js', fast: false },
+  { domain: 'sync', file: 'tests/sync/test_sync_lan_merge.js', fast: true },
+  { domain: 'sync', file: 'tests/sync/test_sync_roundtrip.js', fast: false },
+  { domain: 'sync', file: 'tests/sync/test_sync_v2_phase1.js', fast: true },
+  { domain: 'sync', file: 'tests/sync/test_sync_v2_phase2.js', fast: false },
+  { domain: 'sync', file: 'tests/sync/test_sync_v2_phase3.js', fast: true },
+  { domain: 'sync', file: 'tests/sync/test_sync_v2_phase4.js', fast: true },
+
+  // importers
+  { domain: 'importers', file: 'tests/importers/test_importers.js', fast: true },
+  { domain: 'importers', file: 'tests/importers/test_importers_adversarial.js', fast: true },
+
+  // extensions & host integrations
+  { domain: 'extensions', file: 'tests/extensions/test_autofill_heuristics_and_shortcuts.js', fast: true },
+  { domain: 'extensions', file: 'tests/extensions/test_browser_extension_security_deep.js', fast: true },
+  { domain: 'extensions', file: 'tests/extensions/test_browser_extension_remediations.js', fast: true },
+  { domain: 'extensions', file: 'tests/extensions/test_native_host_and_storage.js', fast: true },
+  { domain: 'extensions', file: 'tests/extensions/test_ssh_agent.js', fast: false },
+  { domain: 'extensions', file: 'tests/extensions/test_passkey_webauthn.js', fast: true },
+
+  // security & audit suites
+  { domain: 'security', file: 'tests/security/test_master_adversarial_security_suite.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_cloudflare_security_audit.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_cybersecurity_enterprise_grade.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_local_isolation_hardening.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_security_audit_desktop_core.js', fast: false },
+  { domain: 'security', file: 'tests/security/test_prelaunch_audit_remediations.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_threat_model_hardenings.js', fast: false },
+  { domain: 'security', file: 'tests/security/test_phase3_1_remediation.js', fast: false },
+  { domain: 'security', file: 'tests/security/test_remediation_suite.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_adversarial_challenger_1.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_adversarial_remediation_challenge.js', fast: true },
+
+  // ui & resilience
+  { domain: 'ui', file: 'tests/ui/test_bitwarden_grade_features.js', fast: true },
+  { domain: 'ui', file: 'tests/ui/test_challenger_ui_polish.js', fast: true },
+  { domain: 'ui', file: 'tests/ui/test_whats_new_changelog.js', fast: true },
+  { domain: 'ui', file: 'tests/ui/test_updater_sha256.js', fast: true },
+  { domain: 'ui', file: 'tests/ui/test_pc_resilience_and_ux_regressions.js', fast: true },
 ];
 
+const FUZZ_SUITES = [
+  { domain: 'fuzz', file: 'tests/fuzz/test_parsers_fuzz.js', fast: false },
+];
+
+const args = process.argv.slice(2);
+const isFast = args.includes('--fast');
+const isFuzz = args.includes('--fuzz');
+const domainArg = args.find(a => a.startsWith('--domain='));
+const targetDomain = domainArg ? domainArg.slice('--domain='.length).trim() : null;
+
+let selected = isFuzz ? FUZZ_SUITES : DOMAIN_SUITES;
+if (isFast && !isFuzz) {
+  selected = selected.filter(s => s.fast);
+}
+if (targetDomain) {
+  selected = [...DOMAIN_SUITES, ...FUZZ_SUITES].filter(s => s.domain === targetDomain);
+}
+
+if (selected.length === 0) {
+  console.error(`No suites matched filters (fast=${isFast}, fuzz=${isFuzz}, domain=${targetDomain}).`);
+  process.exit(1);
+}
+
+const modeLabel = isFuzz ? 'FUZZING GATE' : (isFast ? 'FAST PR SMOKE GATE' : (targetDomain ? `DOMAIN: ${targetDomain.toUpperCase()}` : 'EXHAUSTIVE SUITE VERIFICATION'));
 let totalPassedSuites = 0;
-let failedSuites = [];
+const failedSuites = [];
 
 console.log('═══════════════════════════════════════════════════════════════════');
-console.log('FUIN TEST RUNNER: EXHAUSTIVE SUITE VERIFICATION');
+console.log(`FUIN TEST RUNNER: ${modeLabel}`);
 console.log('═══════════════════════════════════════════════════════════════════\n');
 
-for (const testFile of TEST_FILES) {
-  const filePath = path.join(ROOT, testFile);
+for (const suite of selected) {
+  const filePath = path.join(ROOT, suite.file);
   if (!fs.existsSync(filePath)) {
-    console.warn(`[SKIP] Missing test file: ${testFile}`);
+    console.error(`[FAIL] Missing test file: ${suite.file}`);
+    failedSuites.push(suite.file);
     continue;
   }
 
-  process.stdout.write(`► Running ${testFile}... `);
+  process.stdout.write(`► [${suite.domain}] ${path.basename(suite.file)}... `);
   const start = Date.now();
   const res = spawnSync(process.execPath, [filePath], {
     cwd: ROOT,
@@ -82,16 +125,16 @@ for (const testFile of TEST_FILES) {
     totalPassedSuites++;
   } else {
     console.log(`✗ FAIL (${duration}ms)`);
-    console.error(`\n--- [Output from ${testFile}] ---`);
+    console.error(`\n--- [Output from ${suite.file}] ---`);
     if (res.stdout) console.error(res.stdout);
     if (res.stderr) console.error(res.stderr);
-    console.error(`--------------------------------\n`);
-    failedSuites.push(testFile);
+    console.error('--------------------------------\n');
+    failedSuites.push(suite.file);
   }
 }
 
 console.log('\n═══════════════════════════════════════════════════════════════════');
-console.log(`TOTAL SUITES: ${TEST_FILES.length} | PASSED: ${totalPassedSuites} | FAILED: ${failedSuites.length}`);
+console.log(`TOTAL SUITES: ${selected.length} | PASSED: ${totalPassedSuites} | FAILED: ${failedSuites.length}`);
 console.log('═══════════════════════════════════════════════════════════════════');
 
 if (failedSuites.length > 0) {

@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('kekkai', {
   setIdleLock:         (s)              => ipcRenderer.invoke('set-idle-lock', s),
   notifyActivity:      ()               => ipcRenderer.send('user-activity'),
   checkTouchId:        ()               => ipcRenderer.invoke('check-touchid-available'),
+  getTouchIdStatus:    ()               => ipcRenderer.invoke('get-touchid-status'),
   touchIdUnlock:       ()               => ipcRenderer.invoke('touchid-unlock'),
   saveTouchIdKey:      (k)              => ipcRenderer.invoke('save-touchid-key', k),
   clearTouchIdKey:     ()               => ipcRenderer.invoke('clear-touchid-key'),

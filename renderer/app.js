@@ -408,7 +408,7 @@ async function unlock() {
   if (exists && window.FuinWhatsNewController) {
     (async () => {
       try {
-        const curVer = (window.kekkai?.getAppVersion ? await window.kekkai.getAppVersion() : '1.0.0-beta.15') || '1.0.0-beta.15';
+        const curVer = (window.kekkai?.getAppVersion ? await window.kekkai.getAppVersion() : '1.0.0-beta.16') || '1.0.0-beta.16';
         window.FuinWhatsNewController.checkOnUnlock(curVer);
       } catch {}
     })();
@@ -423,7 +423,14 @@ async function unlock() {
   }
 
   if (api.saveTouchIdKey && localStorage.getItem('fuin-touchid-enabled') === 'true') {
-    try { await api.saveTouchIdKey(pw); } catch {}
+    try {
+      const saved = await api.saveTouchIdKey(pw);
+      if (!saved) {
+        const toggle = document.getElementById('touchIdSettingToggle');
+        if (toggle) toggle.checked = false;
+        toast(t('toastTouchIdKeychainError'));
+      }
+    } catch {}
   }
 }
 
@@ -505,6 +512,10 @@ function lock() {
   if (window.FuinAtelierInspector && typeof window.FuinAtelierInspector.clearOnLock === 'function') {
     window.FuinAtelierInspector.clearOnLock();
   }
+  if (clipToastT) {
+    clearTimeout(clipToastT);
+    clipToastT = null;
+  }
   try { if (api?.cancelClipboardClear) api.cancelClipboardClear(); } catch {}
   try { if (api?.setUnlockState) api.setUnlockState(false); } catch {}
   initTouchId();
@@ -522,7 +533,7 @@ function initTouchId() {
   const tb = document.getElementById('touchIdBtn');
   if (tb) tb.style.display = 'none'; // Güvenlik: Asenkron sorgulardan önce her zaman gizle
   
-  if (api.checkTouchId) {
+  if (api?.checkTouchId) {
     api.checkTouchId().then(hasTouch => {
       if (!hasTouch) return;
       const isEnabled = localStorage.getItem('fuin-touchid-enabled') === 'true';
@@ -530,17 +541,25 @@ function initTouchId() {
       const currentTb = document.getElementById('touchIdBtn');
       if (currentTb) {
         currentTb.style.display = 'flex';
-        const newTb = currentTb.cloneNode(true);
-        currentTb.parentNode.replaceChild(newTb, currentTb);
-        
         const doTouchAuth = async () => {
           const masterPw = await api.touchIdUnlock();
           if (masterPw) {
             document.getElementById('masterInp').value = masterPw;
             unlock();
+          } else {
+            const st = await api.getTouchIdStatus?.().catch(() => null);
+            if (st?.lastError === 'keychain-denied') {
+              toast(t('toastTouchIdKeychainError'));
+            }
           }
         };
-        newTb.addEventListener('click', doTouchAuth);
+        if (currentTb.parentNode && typeof currentTb.cloneNode === 'function') {
+          const newTb = currentTb.cloneNode(true);
+          currentTb.parentNode.replaceChild(newTb, currentTb);
+          newTb.addEventListener('click', doTouchAuth);
+        } else {
+          currentTb.onclick = doTouchAuth;
+        }
       }
     }).catch(() => {});
   }
@@ -1514,7 +1533,7 @@ function setView(v, btn, keepTag = false) {
     toggleCategories(true);
     document.getElementById('view-passwords').style.display='flex';
     document.getElementById('btnAddNew').style.display='block';
-    document.getElementById('viewTitle').textContent = catLabel(v.slice(4)).toUpperCase();
+    document.getElementById('viewTitle').textContent = toLocaleUpper(catLabel(v.slice(4)));
     renderList();
   } else if (v==='health') {
     window.FuinAtelierInspector?.stopLiveTotp?.();
@@ -1692,7 +1711,7 @@ async function renderList() {
       } else if (isPasskey) {
         iconHtml = `<div class="pw-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M4 20c0-3.3 2.7-6 6-6"/><path d="M16 14l4 4"/><path d="M20 14l-4 4"/></svg></div>`;
       } else {
-        iconHtml = `<div class="pw-icon">${esc(String(e.site || '?').slice(0, 2).toUpperCase())}</div>`;
+        iconHtml = `<div class="pw-icon">${esc(toLocaleUpper(String(e.site || '?').slice(0, 2)))}</div>`;
       }
 
       let subtitle = '';
@@ -1778,7 +1797,7 @@ async function renderList() {
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="4"/><path d="M4 20c0-3.3 2.7-6 6-6"/><path d="M16 14l4 4"/><path d="M20 14l-4 4"/></svg>
           </div>`;
         } else {
-          iconHtml = `<div class="pw-icon">${esc(String(e.site || '').slice(0, 2).toUpperCase())}</div>`;
+          iconHtml = `<div class="pw-icon">${esc(toLocaleUpper(String(e.site || '').slice(0, 2)))}</div>`;
         }
 
         let userLabel = '';
@@ -2195,9 +2214,10 @@ function collectCustomFieldsFromModal() {
 }
 
 async function openAddModal(id=null, force=false) {
-  if (id && !force) {
+  if (id) {
     const target = entries.find(x => x.id === id);
-    if (target && target.reprompt) {
+    if (target && target.type === 'passkey') return;
+    if (!force && target && target.reprompt) {
       requireReprompt(id, () => openAddModal(id, true));
       return;
     }
@@ -2506,6 +2526,7 @@ async function copyPw(id) {
   if (!e) return;
   const doCopy = async () => {
     const pw = await memDecrypt(e.password);
+    if (!pw) { toast(t('toastPwFieldEmpty')); return; }
     await copySecure(pw, t('toastPwCopied'), 45000);
   };
   if (e.reprompt) {
@@ -2520,6 +2541,7 @@ async function copyCardNum(id) {
   if (!e) return;
   const doCopy = async () => {
     const num = await memDecrypt(e.cardNumber);
+    if (!num) return;
     await copySecure(num, t('toastCardCopied'), 30000);
   };
   if (e.reprompt) {
@@ -2534,6 +2556,7 @@ async function copyCardCvv(id) {
   if (!e) return;
   const doCopy = async () => {
     const cvv = await memDecrypt(e.cardCvv);
+    if (!cvv) return;
     await copySecure(cvv, t('toastCvvCopied'), 20000);
   };
   if (e.reprompt) {
@@ -2548,6 +2571,7 @@ async function copyNote(id) {
   if (!e) return;
   const doCopy = async () => {
     const content = await memDecrypt(e.secureNote);
+    if (!content) return;
     await copySecure(content, t('toastNoteCopied'), 45000);
   };
   if (e.reprompt) {
@@ -2653,7 +2677,7 @@ async function showTOTP(id, force = false) {
     requireReprompt(id, () => showTOTP(id, true));
     return;
   }
-  document.getElementById('totpSiteName').textContent=e.site.toUpperCase();
+  document.getElementById('totpSiteName').textContent=toLocaleUpper(e.site);
   document.getElementById('totpOverlay').classList.add('open');
   closeTOTPTimer();
   const secret = await memDecrypt(e.totp);
@@ -2704,66 +2728,75 @@ function closeForgot() {
 }
 
 async function handleForgot() {
-  const inp=document.getElementById('recoveryInp').value.trim();
-  const recoveryEnc=await api.loadRecovery();
+  const btn = document.getElementById('forgotBtn');
+  if (btn && btn.disabled) return;
+  if (btn) btn.disabled = true;
+  try {
+    const inp=document.getElementById('recoveryInp').value.trim();
+    const recoveryEnc=await api.loadRecovery();
 
-  // Kurtarma anahtarı yok → SIFIRLA seçeneği
-  if(!recoveryEnc) {
-    const rWord = t('resetConfirmWord');
-    if(inp===rWord) {
-      const didReset = await api.fullReset(); // native OS onayı sonrası fuin.enc + fuin.recovery + fuin.master.enc siler
-      if (!didReset) return;
-      clearRecoveryKitEnvelope();
+    // Kurtarma anahtarı yok → SIFIRLA seçeneği
+    if(!recoveryEnc) {
+      const rWord = t('resetConfirmWord');
+      if(inp===rWord) {
+        const didReset = await api.fullReset(); // native OS onayı sonrası fuin.enc + fuin.recovery + fuin.master.enc siler
+        if (!didReset) return;
+        clearRecoveryKitEnvelope();
+        try { await api.clearTouchIdKey?.(); } catch {}
+        try { await api.setUnlockState?.(false); } catch {}
+        if (typeof initTouchId === 'function') initTouchId();
+        closeForgot();
+        toast(t('toastAllDataErased'));
+      } else {
+        showForgotMsg(t('forgotNoRecovery').replace('{word}', rWord),'amber');
+      }
+      return;
+    }
+
+    if(!recoveryVerified) {
+      try {
+        const keyClean=inp.toUpperCase().replace(/[^A-Z0-9]/g,'');
+        await api.decrypt(recoveryEnc, keyClean);
+        recoveryVerified=true;
+        document.getElementById('newPwGroup').style.display='block';
+        document.getElementById('forgotBtn').textContent=t('forgotChangePwBtn');
+        showForgotMsg(t('forgotKeyVerified'),'green');
+      } catch {
+        showForgotMsg(t('forgotKeyInvalid'),'red');
+      }
+      return;
+    }
+
+    const newPw=document.getElementById('newPwInp').value;
+    if(!newPw||newPw.length<8){toast(t('toastMinChars'));return;}
+    const keyClean=inp.toUpperCase().replace(/[^A-Z0-9]/g,'');
+    try {
+      // master.enc dosyadan okunur — localStorage kullanılmaz
+      const masterStored = await api.loadMasterEnc();
+      if(masterStored) {
+        const masterData=await api.decrypt(masterStored, keyClean);
+        const existingEnc=await api.loadData();
+        if(existingEnc) {
+          const oldEntries=await api.decrypt(existingEnc, masterData.master);
+          const newEnc=await api.encrypt(oldEntries, newPw);
+          await api.saveData(newEnc);
+        }
+      }
+      await saveRecoveryKey(normalizeRecoveryKeyFormat(inp), newPw);
       try { await api.clearTouchIdKey?.(); } catch {}
       try { await api.setUnlockState?.(false); } catch {}
+      if (typeof initTouchId === 'function') initTouchId();
+      recoveryVerified=false;
       closeForgot();
-      toast(t('toastAllDataErased'));
-    } else {
-      showForgotMsg(t('forgotNoRecovery').replace('{word}', rWord),'amber');
-    }
-    return;
-  }
-
-  if(!recoveryVerified) {
-    try {
-      const keyClean=inp.toUpperCase().replace(/[^A-Z0-9]/g,'');
-      await api.decrypt(recoveryEnc, keyClean);
-      recoveryVerified=true;
-      document.getElementById('newPwGroup').style.display='block';
-      document.getElementById('forgotBtn').textContent=t('forgotChangePwBtn');
-      showForgotMsg(t('forgotKeyVerified'),'green');
+      toast(t('toastPasswordUpdated'));
     } catch {
-      showForgotMsg(t('forgotKeyInvalid'),'red');
-    }
-    return;
-  }
-
-  const newPw=document.getElementById('newPwInp').value;
-  if(!newPw||newPw.length<8){toast(t('toastMinChars'));return;}
-  const keyClean=inp.toUpperCase().replace(/[^A-Z0-9]/g,'');
-  try {
-    // master.enc dosyadan okunur — localStorage kullanılmaz
-    const masterStored = await api.loadMasterEnc();
-    if(masterStored) {
-      const masterData=await api.decrypt(masterStored, keyClean);
-      const existingEnc=await api.loadData();
-      if(existingEnc) {
-        const oldEntries=await api.decrypt(existingEnc, masterData.master);
-        const newEnc=await api.encrypt(oldEntries, newPw);
-        await api.saveData(newEnc);
+      if (!master) {
+        try { await api.setUnlockState?.(false); } catch {}
       }
+      showForgotMsg(t('forgotRecoveryFailed').replace('{word}', t('resetConfirmWord')),'red');
     }
-    await saveRecoveryKey(normalizeRecoveryKeyFormat(inp), newPw);
-    try { await api.clearTouchIdKey?.(); } catch {}
-    try { await api.setUnlockState?.(false); } catch {}
-    recoveryVerified=false;
-    closeForgot();
-    toast(t('toastPasswordUpdated'));
-  } catch {
-    if (!master) {
-      try { await api.setUnlockState?.(false); } catch {}
-    }
-    showForgotMsg(t('forgotRecoveryFailed').replace('{word}', t('resetConfirmWord')),'red');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -2853,7 +2886,7 @@ async function verifyReprompt() {
     closeRepromptModal();
     if (typeof action === 'function') {
       try {
-        action();
+        await action();
       } catch (err) {
         console.error('Reprompt action execution error:', err);
       }
@@ -4919,6 +4952,7 @@ function applyGeneratedPw() {
 }
 
 function esc(s){return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;').replace(/"/g,'&quot;');}
+function toLocaleUpper(s){const lang=(typeof document!=='undefined'&&document.documentElement&&document.documentElement.lang==='en')?'en-US':'tr-TR';return String(s==null?'':s).toLocaleUpperCase(lang);}
 
 let toastT;
 function toast(msg){
@@ -4930,8 +4964,12 @@ function toast(msg){
 
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
+    if(document.getElementById('repromptOverlay')?.classList.contains('open'))cancelReprompt();
     if(pendingExtReveal)denyExtReveal();
-    closeModal('addOverlay');closeTOTP();closeForgot();closeHardReset();closeVerifyRecoveryModal();closeBackupHistoryModal();
+    closeModal('addOverlay');closeModal('genOverlay');closeModal('pwHistoryOverlay');
+    closeChangeMasterPwModal();
+    document.getElementById('newCategoryOverlay')?.classList.remove('open');
+    closeTOTP();closeForgot();closeHardReset();closeVerifyRecoveryModal();closeBackupHistoryModal();
     if(document.getElementById('pairOverlay')?.classList.contains('open')){
       document.getElementById('pairOverlay').classList.remove('open');
       if(api.stopLanSync) api.stopLanSync();
@@ -5020,7 +5058,7 @@ function refreshDynamicI18nLabels() {
     if (el) el.textContent = t('viewTitlePasskeys');
   } else if (curView.startsWith('cat:')) {
     const el = document.getElementById('viewTitle');
-    if (el) el.textContent = catLabel(curView.slice(4)).toUpperCase();
+    if (el) el.textContent = toLocaleUpper(catLabel(curView.slice(4)));
   }
   renderList();
   if (curView === 'settings') {
@@ -5072,7 +5110,7 @@ function isNewerVersion(latest, current) {
 }
 
 async function getLocalAppVersion() {
-  return window.FuinUpdateManager ? window.FuinUpdateManager.getLocalAppVersion() : '1.0.0-beta.15';
+  return window.FuinUpdateManager ? window.FuinUpdateManager.getLocalAppVersion() : '1.0.0-beta.16';
 }
 
 async function silentCheckForUpdates() {
@@ -5137,6 +5175,8 @@ document.addEventListener('dblclick', (e) => {
   const card = e.target.closest('.pw-card');
   if (!card) return;
   const val = card.getAttribute('data-id');
+  const entry = val ? entries.find(x => x.id === val) : null;
+  if (entry && entry.type === 'passkey') return;
   if (val && typeof openAddModal === 'function') {
     openAddModal(val);
   }
@@ -5424,12 +5464,26 @@ function initAppListeners() {
   const touchIdToggle = document.getElementById('touchIdSettingToggle');
   if (touchIdToggle) {
     touchIdToggle.checked = localStorage.getItem('fuin-touchid-enabled') === 'true';
-    touchIdToggle.addEventListener('change', (e) => {
-      localStorage.setItem('fuin-touchid-enabled', e.target.checked);
-      if (e.target.checked && typeof master !== 'undefined' && master && api.saveTouchIdKey) {
-        api.saveTouchIdKey(master);
-      } else if (!e.target.checked && api.clearTouchIdKey) {
-        api.clearTouchIdKey();
+    touchIdToggle.addEventListener('change', async (e) => {
+      const checked = Boolean(e.target.checked);
+      if (checked) {
+        if (typeof master !== 'undefined' && master && api?.saveTouchIdKey) {
+          let ok = false;
+          try { ok = Boolean(await api.saveTouchIdKey(master)); } catch { ok = false; }
+          if (!ok) {
+            e.target.checked = false;
+            localStorage.setItem('fuin-touchid-enabled', 'false');
+            toast(t('toastTouchIdKeychainError'));
+            return;
+          }
+          localStorage.setItem('fuin-touchid-enabled', 'true');
+          toast(t('toastTouchIdEnabled'));
+        } else {
+          localStorage.setItem('fuin-touchid-enabled', 'true');
+        }
+      } else {
+        localStorage.setItem('fuin-touchid-enabled', 'false');
+        try { await api?.clearTouchIdKey?.(); } catch {}
       }
     });
   }
@@ -5558,6 +5612,12 @@ function initAppListeners() {
   document.getElementById('btnEyeNewPw')?.addEventListener('click', () => toggleEye('newPwInp'));
   document.getElementById('btnCancelForgot')?.addEventListener('click', closeForgot);
   document.getElementById('forgotBtn')?.addEventListener('click', handleForgot);
+  ['recoveryInp', 'newPwInp'].forEach(id => {
+    document.getElementById(id)?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') handleForgot();
+      else if (e.key === 'Escape') closeForgot();
+    });
+  });
 
   // Hard reset modal
   document.getElementById('btnCloseHardReset')?.addEventListener('click', closeHardReset);

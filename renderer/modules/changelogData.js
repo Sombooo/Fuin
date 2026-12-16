@@ -9,11 +9,54 @@
 
   const CHANGELOG_ENTRIES = [
     {
+      version: '1.0.0-beta.16',
+      tag: 'v1.0.0-beta.16',
+      date: 'Aralık 2026',
+      dateEn: 'December 2026',
+      isCurrent: true,
+      title: 'Güvenlik Sertleştirmesi, Touch ID & Pano Düzeltmeleri ve Kurumsal Test Mimarisi',
+      titleEn: 'Security Hardening, Touch ID & Clipboard Fixes, and Enterprise Test Architecture',
+      summary: 'Touch ID Keychain algılama dayanıklılığı, Kurtarma Anahtarı yapıştırma ve ana şifre onaylı kopyalama akışı düzeltildi; Türkçe büyük harf yerelleştirmesi ve Kilitle butonu ikon aralığı iyileştirildi, ayrıca 40 suite alan bazlı test, parser fuzzing ve iki kademeli güvenlik CI devreye alındı.',
+      summaryEn: 'Hardens Touch ID Keychain detection and fixes Recovery Key paste/reprompt clipboard flows, refines Turkish uppercase localization and Lock button icon spacing, and introduces domain-based test architecture, deterministic parser fuzzing, and two-tier security CI.',
+      highlights: [
+        {
+          badge: 'security',
+          badgeText: 'KİLİT & PANO',
+          badgeTextEn: 'LOCK & CLIPBOARD',
+          icon: 'key',
+          title: 'Touch ID Dayanıklılığı, Kurtarma Anahtarı Yapıştırma & Ana Şifre Pano Akışı',
+          titleEn: 'Touch ID Keychain Resilience, Recovery Key Paste & Reprompt Clipboard Flow',
+          desc: 'Electron penceresi gizli/kapalı durumdayken Touch ID Keychain kaydının erken silinmesi önlendi; Kurtarma Anahtarı alanlarına sağ tık/Ctrl+V yapıştırma ve ana şifre onayı sonrası kesintisiz pano kopyalama güvenilirliği sağlandı.',
+          descEn: 'Prevents premature Touch ID Keychain record deletion when mainWindow is temporarily unavailable, enables reliable paste/context-menu handling in Recovery Key inputs, and stabilizes master-password-reprompted clipboard copies.'
+        },
+        {
+          badge: 'security',
+          badgeText: 'TEST & CI KAPISI',
+          badgeTextEn: 'TEST & CI GATE',
+          icon: 'shield-check',
+          title: 'Alan Bazlı Test Mimarisi, Parser Fuzzing & İki Kademeli Güvenlik CI',
+          titleEn: 'Domain-Based Test Suite, Parser Fuzzing & Two-Tier Security CI',
+          desc: '40 test paketi alan klasörlerine (tests/<domain>/) ayrıldı, CSV/JSON/KDBX/TOTP/SyncV2 ayrıştırıcıları için deterministik fuzzing paketi eklendi, SHA-sabitli PR + Nightly/CodeQL iş akışları ve THREAT_MODEL.md güncellendi.',
+          descEn: 'Reorganized 40 suites into tests/<domain>/ folders, added deterministic fuzzing for CSV/JSON/KDBX/TOTP/SyncV2 parsers, deployed SHA-pinned PR + Nightly/CodeQL workflows, and updated THREAT_MODEL.md.'
+        },
+        {
+          badge: 'ui',
+          badgeText: 'ARAYÜZ & YERELLEŞTİRME',
+          badgeTextEn: 'UI & L10N',
+          icon: 'sparkles',
+          title: 'Türkçe İ/I Büyük Harf Düzeltmeleri & Kilitle Butonu İkon Aralığı',
+          titleEn: 'Turkish İ/I Uppercase Fixes & Sidebar Lock Button Spacing',
+          desc: 'Türkçe arayüzde başlık ve etiket dönüşümlerindeki İ/I tutarsızlıkları giderildi; kenar çubuğundaki Kilitle (Lock) butonunun ikon ve metin aralığı Eşitle (Sync) butonuyla aynı 8px boşluğa hizalandı.',
+          descEn: 'Fixed Turkish locale İ/I uppercasing inconsistencies across headings/badges and aligned the sidebar Lock button icon-to-text gap to match the Sync button (8px).'
+        }
+      ]
+    },
+    {
       version: '1.0.0-beta.15',
       tag: 'v1.0.0-beta.15',
       date: 'Aralık 2026',
       dateEn: 'December 2026',
-      isCurrent: true,
+      isCurrent: false,
       title: 'Atelier 3 Panelli Masaüstü Arayüzü, Mobil Uyumlu Kilit Ekranı & Akıllı LAN Eşitleme',
       titleEn: 'Atelier 3-Pane Desktop UI, Mobile-Harmonized Lock Screen & Smarter LAN Sync',
       summary: 'Masaüstü arayüzü mobil sürümle aynı Warm Dark/Paper tasarım diline, 3 panelli (Kenar Çubuğu · Liste · Detay İnceleyici) çalışma düzenine ve birleştirilmiş kilit ekranına kavuşur; LAN P2P eşitleme yineleme koruması ve ayar katman hiyerarşisi güçlendirilir.',

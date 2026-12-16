@@ -387,9 +387,10 @@ body::before {
   border: 1px solid var(--b); border-radius: 2px;
   color: var(--mu); font-family: var(--mono); font-size: 11px;
   letter-spacing: 1px; text-transform: uppercase; cursor: pointer; transition: border-color .12s ease, color .12s ease;
-  display: flex; align-items: center; justify-content: center;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
 }
 .btn-lock-side:hover { border-color: var(--red); color: var(--red); }
+.btn-lock-side .icon { display: inline-flex; align-items: center; justify-content: center; }
 .btn-sub-back {
   transition: color .12s ease, border-color .12s ease;
 }

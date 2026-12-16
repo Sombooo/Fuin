@@ -1,4 +1,4 @@
-name: Security & Core Verification CI
+name: Security & Core Verification CI (PR Gate)
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   verify:
-    name: Security Audit & Comprehensive Tests
+    name: PR Fast Security Gate (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -38,5 +38,8 @@ jobs:
       - name: Static Syntax & Packaging Integrity Check
         run: npm run lint
 
-      - name: Run Master Adversarial & Cryptographic Test Suites
+      - name: Run Domain Security & Cryptographic Test Suites
         run: npm test
+
+      - name: Production Dependency Audit (High / Critical)
+        run: npm audit --omit=dev --audit-level=high

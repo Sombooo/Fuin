@@ -392,9 +392,24 @@ body::before {
 .btn-lock-side:hover { border-color: var(--red); color: var(--red); }
 .btn-lock-side .icon { display: inline-flex; align-items: center; justify-content: center; }
 .btn-sub-back {
-  transition: color .12s ease, border-color .12s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  background: var(--paper);
+  border: 1px solid var(--b);
+  border-radius: 6px;
+  color: var(--mu);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
 }
 .btn-sub-back:hover {
+  background: var(--card);
   color: var(--text);
   border-color: var(--b-subtle);
 }

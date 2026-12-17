@@ -62,6 +62,12 @@ I’m a solo builder, not a security company. I use and test Fuin every day, **b
 
 ---
 
+## Fuin Mobile (Android)
+
+Want the same offline vault on your phone? Check out **[Fuin Mobile](https://github.com/Sombooo/FuinMobile)** — the native Flutter Android companion app with native Autofill, 2FA QR scanning, and direct local Wi-Fi sync with Desktop.
+
+---
+
 ## Technical Details
 
 - **KDF & Vault Encryption:** **Argon2id** (`128 MiB`, `4` iterations) derives keys for **AES-256-GCM** encrypted vaults (`fuin.enc` / `.fuin`) with fresh CSPRNG salts/nonces and atomic file replacement (`.bak` snapshots).

@@ -2,7 +2,7 @@
 
 ## 1. System context
 
-**Fuin** (`1.0.0-beta.15`, AGPLv3) is an offline-first, zero-cloud personal password, passkey (WebAuthn/FIDO2), SSH key, payment card, secure note, and 2FA (TOTP) manager designed for user-owned devices. The repository (`/Users/kadir/Fuin`, core JavaScript plus HTML/CSS and 40 domain-organized security/unit test suites plus parser fuzzing) implements the **Electron Desktop application** (macOS, Windows, Linux) with the Atelier 3-Pane Desktop UI (`renderer/modules/atelierInspector.js`), an **MV3 Browser Extension** (`browser-extension/` for Chromium and Firefox with a `MAIN`-world WebAuthn passkey bridge), an OS **Native Messaging Host** (`native-host/host.js`), a local **OpenSSH Agent** (`main/sshAgent.js`, `services/sshKeyEngine.js`), bidirectional **KDBX 4.0** & open `.fuin` vault portability (`services/importers/kdbxService.js`, `docs/VAULT_FORMAT.md`, `scripts/fuin-decrypt.js`), and the **LAN P2P / Sync V2 synchronization engines** (`sync-lan.js`, `sync-v2*.js`), pairing with a companion Android application (**FuinMobile** in a separate repository).
+**Fuin** (`1.0.0-beta.16`, AGPLv3) is an offline-first, zero-cloud personal password, passkey (WebAuthn/FIDO2), SSH key, payment card, secure note, and 2FA (TOTP) manager designed for user-owned devices. The repository (`Sombooo/Fuin`, core JavaScript plus HTML/CSS and 40 domain-organized security/unit test suites plus parser fuzzing) implements the **Electron Desktop application** (macOS, Windows, Linux) with the Atelier 3-Pane Desktop UI (`renderer/modules/atelierInspector.js`), an **MV3 Browser Extension** (`browser-extension/` for Chromium and Firefox with a `MAIN`-world WebAuthn passkey bridge), an OS **Native Messaging Host** (`native-host/host.js`), a local **OpenSSH Agent** (`main/sshAgent.js`, `services/sshKeyEngine.js`), bidirectional **KDBX 4.0** & open `.fuin` vault portability (`services/importers/kdbxService.js`, `docs/VAULT_FORMAT.md`, `scripts/fuin-decrypt.js`), and the **LAN P2P / Sync V2 synchronization engines** (`sync-lan.js`, `sync-v2*.js`), pairing with a companion Android application (**FuinMobile** in a separate repository).
 
 The system runs unprivileged in the user's local OS session with zero central servers, analytics, or telemetry. Vault secrets are encrypted at rest using **Argon2id** (`128 MiB`, `t=4`, `p=1`) and **AES-256-GCM**, decrypted secrets in renderer RAM are held under an ephemeral non-extractable WebCrypto `sessionKey`, and cross-device synchronization uses one-time optical QR pairing combined with two-way **XChaCha20-Poly1305** encrypted LAN P2P HTTP exchange (`sync-lan.js`). The only outbound external network connections are user-triggered or opt-out HTTPS queries to the **HIBP k-Anonymity Range API** (`api.pwnedpasswords.com`) and **GitHub Releases** (`api.github.com` / `github.com`).
 
@@ -82,15 +82,15 @@ The system runs unprivileged in the user's local OS session with zero central se
 
 - Confirmed that deprecated `save-recovery` / `save-master-enc` `ipcMain` handlers in `main.js` are still invoked by regression test suites (`tests/storage/test_challenger_durability_wal.js`, `tests/security/test_phase3_1_remediation.js`, `tests/storage/test_challenger_storage_kdf.js`, `tests/security/test_security_audit_desktop_core.js`, and `tests/security/test_remediation_suite.js`), while remaining excluded from `preload.js` and gated by `isUnlocked` + `assertTrustedIpcSender`.
 - Confirmed hybrid post-quantum `Ed25519 + ML-DSA-65` release public keys (`RELEASE_PUBLIC_KEY_PEM`, `RELEASE_MLDSA65_PUBLIC_KEY_PEM`) are pinned in `services/releaseSignature.js` and enforced in `download-update` (`isReleaseSignatureEnforced() === true`); ensure `npm run release:sign` attaches `SHA256SUMS.txt.sig` on every GitHub release.
-- Maintain the companion Android repository (`/Users/kadir/FuinMobile`) in its own separate `FuinMobile/THREAT_MODEL.md` cross-linked to this document (`owner` decision: separate repo models).
+- Maintain the companion Android repository (`Sombooo/FuinMobile`) in its own separate `FuinMobile/THREAT_MODEL.md` cross-linked to this document (`owner` decision: separate repo models).
 
 ## 7. Provenance
 
 - mode: bootstrap-then-interview
 - date: 2026-12-16
-- target: /Users/kadir/Fuin @ 337c247+
-- inputs: git-log + docs/SECURITY_MODEL.md + docs/VAULT_FORMAT.md + docs/security-audit/REPORT.md + docs/audits/* + tests/*/*.js + browser-extension/ + native-host/ + main/sshAgent.js + services/passkeyEngine.js + services/importers/kdbxService.js + services/secureMemory.js + services/releaseSignature.js + sync-lan.js + owner interview
-- owner: Kadir (project owner)
+- target: Sombooo/Fuin (main)
+- inputs: git-log + docs/SECURITY_MODEL.md + docs/VAULT_FORMAT.md + tests/*/*.js + browser-extension/ + native-host/ + main/sshAgent.js + services/passkeyEngine.js + services/importers/kdbxService.js + services/secureMemory.js + services/releaseSignature.js + sync-lan.js + owner interview
+- owner: Sombo (project owner)
 
 ## 8. Recommended mitigations
 

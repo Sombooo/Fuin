@@ -60,8 +60,8 @@ async function run() {
       rpId: 'example.com',
       rpName: 'Example Corp',
       userIdB64u: crypto.randomBytes(16).toString('base64url'),
-      userName: 'kadir@example.com',
-      userDisplayName: 'Kadir',
+      userName: 'sombo@example.com',
+      userDisplayName: 'Sombo',
       challengeB64u: challenge1,
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
     });
@@ -225,7 +225,7 @@ async function run() {
     const reg = passkeyEngine.createPasskeyCredential({
       origin: 'https://github.com',
       rpId: 'github.com',
-      userName: 'kadir',
+      userName: 'sombo',
       challengeB64u: crypto.randomBytes(32).toString('base64url'),
     });
     const kdbxBuf = await kdbxService.exportKdbxBuffer(
@@ -239,7 +239,7 @@ async function run() {
           passkeyRpName: 'GitHub',
           passkeyCredentialId: reg.credentialRecord.credentialId,
           passkeyUserHandle: reg.credentialRecord.userHandle,
-          passkeyUserName: 'kadir',
+          passkeyUserName: 'sombo',
           passkeyAlg: reg.credentialRecord.alg,
           passkeySignCount: 3,
           passkeyPublicKeySpki: reg.credentialRecord.publicKeySpkiB64u,
@@ -469,7 +469,7 @@ async function run() {
       origin: 'https://pqc-vault.example.org',
       rpId: 'example.org',
       rpName: 'Example Org',
-      userName: 'kadir-pqc',
+      userName: 'sombo-pqc',
       challengeB64u: crypto.randomBytes(32).toString('base64url'),
       pubKeyCredParams: [-49],
     });
@@ -485,7 +485,7 @@ async function run() {
           passkeyRpName: 'Example Org',
           passkeyCredentialId: reg.credentialRecord.credentialId,
           passkeyUserHandle: reg.credentialRecord.userHandle,
-          passkeyUserName: 'kadir-pqc',
+          passkeyUserName: 'sombo-pqc',
           passkeyAlg: -49,
           passkeySignCount: 5,
           passkeyPublicKeySpki: reg.credentialRecord.publicKeySpkiB64u,

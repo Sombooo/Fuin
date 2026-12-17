@@ -333,7 +333,7 @@ test('4.5 Fuin Native JSON: Preserves credit card and secure note entries cleanl
         id: 'card-1234567890',
         type: 'card',
         site: 'Troy Banka Kartı',
-        cardholderName: 'Kadir',
+        cardholderName: 'Sombo',
         cardNumber: '9792 1234 5678 9012',
         cardExpiry: '08/29',
         cardCvv: '321',
@@ -362,7 +362,7 @@ test('4.5 Fuin Native JSON: Preserves credit card and secure note entries cleanl
   const dupCheck = FuinImporters.importJSON({
     type: 'fuin/vault',
     entries: [
-      { type: 'card', site: 'Troy Banka Kartı', cardholderName: 'Kadir', cardNumber: '9792 0000 0000 1111', cardCvv: '999' },
+      { type: 'card', site: 'Troy Banka Kartı', cardholderName: 'Sombo', cardNumber: '9792 0000 0000 1111', cardCvv: '999' },
       vault.entries[0]
     ]
   }, { existingEntries: res.entries });
@@ -402,7 +402,7 @@ test('4.7 Chrome/Google CSV: Supports Excel sep=;, semicolon delimiter, Turkish 
   const csv = 'sep=;\r\n' +
               'ad;web sitesi;kullanıcı adı;şifre;not\r\n' +
               ';android://Abc/Def+Ghi==@com.whatsapp/;+905551112233;WaSecret!99;Mobil hesap\r\n' +
-              'Google;https://accounts.google.com;kadir@gmail.com;GoogPass123;';
+              'Google;https://accounts.google.com;sombo@gmail.com;GoogPass123;';
   assert.strictEqual(FuinImporters.detectFormat(csv), 'chrome');
   const res = FuinImporters.importCSV(csv);
   assert.strictEqual(res.format, 'chrome');
@@ -469,7 +469,7 @@ test('4.9 Proton Pass JSON: Imports logins (itemEmail fallback), notes, credit c
               type: 'login',
               metadata: { name: 'Proton', note: 'Main account' },
               content: {
-                itemEmail: 'kadir@proton.me',
+                itemEmail: 'sombo@proton.me',
                 itemUsername: '',
                 password: 'PassWord!99',
                 totpUri: 'otpauth://totp/Proton?secret=JBSWY3DPEHPK3PXP',
@@ -486,8 +486,8 @@ test('4.9 Proton Pass JSON: Imports logins (itemEmail fallback), notes, credit c
               type: 'login',
               metadata: { name: 'Forum', note: '' },
               content: {
-                itemEmail: 'kadir@example.com',
-                itemUsername: 'kadir_handle',
+                itemEmail: 'sombo@example.com',
+                itemUsername: 'sombo_handle',
                 password: 'ForumPass!1',
                 urls: ['https://forum.example.com']
               }
@@ -500,7 +500,7 @@ test('4.9 Proton Pass JSON: Imports logins (itemEmail fallback), notes, credit c
               type: 'creditCard',
               metadata: { name: 'Bank Card', note: 'Main card' },
               content: {
-                cardholderName: 'Kadir',
+                cardholderName: 'Sombo',
                 number: '4111111111111111',
                 expirationDate: '2028-05',
                 verificationNumber: '777',
@@ -538,14 +538,14 @@ test('4.9 Proton Pass JSON: Imports logins (itemEmail fallback), notes, credit c
   assert.strictEqual(res.count, 4);
   assert.deepStrictEqual(res.categories, ['Personal']);
 
-  assert.strictEqual(res.entries[0].username, 'kadir@proton.me');
+  assert.strictEqual(res.entries[0].username, 'sombo@proton.me');
   assert.strictEqual(res.entries[0].fav, true);
   assert.strictEqual(res.entries[0].created, 1719737504000);
   assert.strictEqual(res.entries[0].category, 'Personal');
   assert.strictEqual(res.entries[0].totp, 'otpauth://totp/Proton?secret=JBSWY3DPEHPK3PXP');
 
-  assert.strictEqual(res.entries[1].username, 'kadir_handle');
-  assert.ok(res.entries[1].notes.includes('Email: kadir@example.com'));
+  assert.strictEqual(res.entries[1].username, 'sombo_handle');
+  assert.ok(res.entries[1].notes.includes('Email: sombo@example.com'));
 
   assert.strictEqual(res.entries[2].type, 'card');
   assert.strictEqual(res.entries[2].cardExpiry, '05/28');

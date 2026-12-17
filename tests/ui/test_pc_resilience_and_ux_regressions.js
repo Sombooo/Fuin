@@ -480,7 +480,7 @@ function createRendererSandbox(opts = {}) {
           site: 'github.com',
           passkeyRpId: 'github.com',
           passkeyCredentialId: 'cred-123',
-          passkeyUserName: 'kadir',
+          passkeyUserName: 'sombo',
           passkeyAlg: -7,
         }
       ];

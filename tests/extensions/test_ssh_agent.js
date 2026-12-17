@@ -243,7 +243,7 @@ async function run() {
       const allowedFile = path.join(tmpDir, 'allowed_signers');
       fs.writeFileSync(pubFile, kp.authorizedKey + '\n', 'utf8');
       fs.writeFileSync(msgFile, 'tree 000000\nFuin SSH Agent Test Commit\n', 'utf8');
-      fs.writeFileSync(allowedFile, `kadir@fuin.local ${kp.authorizedKey}\n`, 'utf8');
+      fs.writeFileSync(allowedFile, `sombo@fuin.local ${kp.authorizedKey}\n`, 'utf8');
 
       const signRes = await execFileAsync('ssh-keygen', ['-Y', 'sign', '-f', pubFile, '-n', 'git', msgFile], env);
       assert.strictEqual(signRes.status, 0, `ssh-keygen -Y sign failed: ${signRes.stderr}`);
@@ -252,7 +252,7 @@ async function run() {
 
       const verifySync = spawnSync(
         'ssh-keygen',
-        ['-Y', 'verify', '-f', allowedFile, '-I', 'kadir@fuin.local', '-n', 'git', '-s', sigFile],
+        ['-Y', 'verify', '-f', allowedFile, '-I', 'sombo@fuin.local', '-n', 'git', '-s', sigFile],
         { input: fs.readFileSync(msgFile), encoding: 'utf8' }
       );
       assert.strictEqual(verifySync.status, 0, `ssh-keygen -Y verify failed: ${verifySync.stderr}`);

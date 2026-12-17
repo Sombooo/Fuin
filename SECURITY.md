@@ -17,7 +17,7 @@ Fuin is engineered around a strict **zero-knowledge, offline-first, peer-to-peer
 - **Encrypted In-Memory Vault Entries:** While the desktop vault is unlocked, credential passwords and TOTP secrets are not held as plaintext strings in the entry list; they are encrypted in memory under an ephemeral WebCrypto **AES-GCM** `sessionKey` and decrypted only on demand.
 - **Locked Buffers & Zeroization:** Sensitive key buffers in the Electron main process are pinned with `sodium_mlock` (`secureBuffer`) to prevent OS swap-file leakage and wiped with `Buffer.fill(0)` immediately after cryptographic operations.
 - **Screen & Clipboard Protection:**
-  - Desktop windows enforce `setContentProtection(true)` and Mobile screens enforce `preventScreenCaptureAsync()`.
+  - Desktop windows enforce `setContentProtection(true)` and Mobile enforces synchronous `WindowManager.LayoutParams.FLAG_SECURE` across all sensitive Activities.
   - Copied credentials are automatically cleared from the OS clipboard after a 30–45 second TTL using SHA-256 digest verification.
 
 ## 3. Cross-Device P2P Synchronization Security
@@ -50,6 +50,6 @@ Fuin syncs vault data directly between devices without cloud intermediaries, cen
 We welcome security researchers and independent auditors to inspect Fuin's open-source architecture. Fuin maintains an RFC 9116 compliant security policy:
 
 - **Security Contact:** [hellofuin@gmail.com](mailto:hellofuin@gmail.com)
-- **RFC 9116 Policy:** [/.well-known/security.txt](file:///.well-known/security.txt)
+- **RFC 9116 Policy:** [/.well-known/security.txt](./.well-known/security.txt)
 - **Confidential Advisories:** Please report vulnerabilities via [GitHub Security Advisories](https://github.com/Sombooo/Fuin/security/advisories) or email before public disclosure.
 - **Response SLA:** We acknowledge all valid security reports within 48 hours and prioritize patch releases. Confirmed researchers are acknowledged in release notes.

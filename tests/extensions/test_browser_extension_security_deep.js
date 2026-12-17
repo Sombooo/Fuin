@@ -297,7 +297,7 @@ async function runAsyncSiteIsolationAudit() {
   });
 
   // Scenario A: Submit on mybank.com, then same tab navigates to evil-news.com -> MUST scrub & block!
-  await sendFromTab('https://login.mybank.com/auth', { type: 'fuin-form-submitted', username: 'kadir', password: 'TopSecretBankPassword!' }, 99);
+  await sendFromTab('https://login.mybank.com/auth', { type: 'fuin-form-submitted', username: 'sombo', password: 'TopSecretBankPassword!' }, 99);
   tabMessages.length = 0;
   onTabUpd(99, { status: 'complete', url: 'https://evil-news.com/' }, { id: 99, url: 'https://evil-news.com/' });
   const leakCheck1 = await sendFromTab('https://evil-news.com/', { type: 'fuin-get-pending-save' }, 99);

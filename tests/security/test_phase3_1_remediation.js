@@ -571,7 +571,7 @@ require('../../main.js');
   });
 
   await asyncCheck('5.22 Legitimate save-data IPC updates disk hash and allows subsequent sync', async () => {
-    const updatedEntries = [...testEntries, { id: '4', site: 'GitLab', username: 'kadir', password: 'NewPw456!', totp: '', note: '' }];
+    const updatedEntries = [...testEntries, { id: '4', site: 'GitLab', username: 'sombo', password: 'NewPw456!', totp: '', note: '' }];
     const updatedPayload = { type: 'fuin/vault', entries: updatedEntries };
     const newEnc = await mainHandlers['encrypt'](null, { data: updatedPayload, password: vaultPw });
     await mainHandlers['save-data'](null, newEnc);
@@ -629,7 +629,7 @@ require('../../main.js');
     sentMessages.length = 0;
     const latestEntries = [
       ...testEntries,
-      { id: '4', site: 'GitLab', username: 'kadir', password: 'NewPw456!', totp: '', note: '' }
+      { id: '4', site: 'GitLab', username: 'sombo', password: 'NewPw456!', totp: '', note: '' }
     ];
     await mainHandlers['open-sync-window'](null, { syncPassword: syncPw, entries: latestEntries });
     const ready = sentMessages.find(m => m.channel === 'sync-chunks-ready');

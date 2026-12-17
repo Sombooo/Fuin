@@ -1,4 +1,4 @@
-# Fuin Browser Extension / Tarayıcı Eklentisi
+# Fuin Browser Extension
 
 Companion browser extension for the [Fuin](https://github.com/Sombooo/Fuin) offline-first password manager. Connects locally to your unlocked Fuin Desktop app over OS native messaging so you can fill logins or copy cards/notes without storing anything in the cloud.
 
@@ -6,8 +6,10 @@ Companion browser extension for the [Fuin](https://github.com/Sombooo/Fuin) offl
 
 ## 🌐 Installation (Chrome, Firefox, Brave & Edge)
 
-> **Status: Ready on Firefox Add-ons & Chrome Web Store**  
-> Both the **Firefox** and **Chrome / Chromium** extensions are ready. You can install them from the official browser stores—or if you prefer inspecting and running directly from source, you can load this [`browser-extension/`](./) folder manually.
+> **Status: Available on Chrome Web Store & Firefox Add-ons**  
+> Install directly from the official stores—or inspect and load this [`browser-extension/`](./) folder manually from source:
+> - **Chrome / Brave / Edge:** [Chrome Web Store](https://chromewebstore.google.com/detail/fuin-%E2%80%94-password-autofill/fnnfdonpocachpdjkdjpgpmodjnahpbh)
+> - **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/fuin-password-autofill/)
 
 ### Running Manually from Source (Optional / Developer Mode)
 

@@ -321,12 +321,12 @@ async function runNativeHostAndSuppressionTests() {
       onMessageHandler(msg, splitSender, resolve);
     });
   }
-  const stageRes = await sendSplitMsg({ type: 'fuin-stage-username', username: 'kadir@example.com' });
+  const stageRes = await sendSplitMsg({ type: 'fuin-stage-username', username: 'sombo@example.com' });
   splitSender.url = 'https://accounts.google.com/v3/signin/challenge/pwd';
   splitSender.tab.url = 'https://accounts.google.com/v3/signin/challenge/pwd';
   const step2Res = await sendSplitMsg({ type: 'fuin-form-submitted', username: '', password: 'SplitLoginPass!42' });
   report('5.10 Multi-page split login merges Step-1 staged username into Step-2 password submit',
-    stageRes && stageRes.ok === true && step2Res && step2Res.shouldPrompt === true && step2Res.username === 'kadir@example.com');
+    stageRes && stageRes.ok === true && step2Res && step2Res.shouldPrompt === true && step2Res.username === 'sombo@example.com');
 
   // Test 5.11: Multi-password field selection (Change Password / Registration forms)
   report('5.11 content.js implements pickBestFilledPasswordInput for Change Password / Signup forms',
@@ -384,7 +384,7 @@ async function runNativeHostAndSuppressionTests() {
   // Trigger submit and immediately query fuin-get-pending-save before the 35ms native host delay resolves
   const ffSubmitPromise = sendFromFirefoxTab('https://accounts.example.com/signin', {
     type: 'fuin-form-submitted',
-    username: 'kadir@example.com',
+    username: 'sombo@example.com',
     password: 'FirefoxTestPassword!1'
   }, 88);
   const ffRacePending = await sendFromFirefoxTab('https://accounts.example.com/dashboard', {
@@ -574,7 +574,7 @@ async function runNativeHostAndSuppressionTests() {
 
   try {
     vm.runInNewContext(contentJs, contentSandbox);
-    userInputEl.value = 'kadir@example.com';
+    userInputEl.value = 'sombo@example.com';
     (docListeners.input || []).forEach(fn => fn({ isTrusted: true, target: userInputEl }));
     pwInputEl.value = 'RealLoginPass!9';
     (docListeners.input || []).forEach(fn => fn({ isTrusted: true, target: pwInputEl }));
@@ -588,7 +588,7 @@ async function runNativeHostAndSuppressionTests() {
   const promptMounted = bodyChildren.some(el => el.tagName === 'FUIN-SAVE-PROMPT');
   report('5.15 Runtime content.js boots cleanly without TDZ error, captures submit, and mounts closed Shadow DOM save prompt',
     !contentBootError &&
-    submittedMsg && submittedMsg.username === 'kadir@example.com' && submittedMsg.password === 'RealLoginPass!9' &&
+    submittedMsg && submittedMsg.username === 'sombo@example.com' && submittedMsg.password === 'RealLoginPass!9' &&
     promptMounted && shadowModes.includes('closed'));
 
   console.log('\n═══════════════════════════════════════════════════════════════════════════');

@@ -61,7 +61,7 @@ flowchart TD
 - **Mitigations:**
   - **Guarded Native Memory & Zeroization:** Sensitive key buffers in the Electron main process are allocated in `sodium_malloc` guarded memory with `mprotect` (`NOACCESS`/`READONLY`/`READWRITE` transitions via `services/secureMemory.js`), pinned against swap, and deterministically wiped with `sodium_memzero` / `Buffer.fill(0)` immediately after use. SSH agent private keys live exclusively inside `GuardedKeyStore`, protected as `NOACCESS` while idle and wiped on vault lock.
   - **In-Memory Vault Entry Jailing & DOM Scrubbing:** While the vault is unlocked, sensitive entry fields (passwords, TOTP secrets, cards, notes, `sshPrivateKey`, `passkeyPrivateKey`, and hidden `customFields`) are encrypted in-memory under an ephemeral WebCrypto `sessionKey` and decrypted only when explicitly viewed or used. Sensitive modal DOM inputs are scrubbed on modal close and vault lock.
-  - **Screen Protection:** Windows on Desktop enforce `setContentProtection(true)` to defeat background screen recorders; Mobile enforces `FLAG_SECURE` (`preventScreenCaptureAsync`).
+  - **Screen Protection:** Windows on Desktop enforce `setContentProtection(true)` to defeat background screen recorders; Mobile enforces synchronous `WindowManager.LayoutParams.FLAG_SECURE` across all sensitive Activities.
   - **Clipboard Auto-Clear:** Copied credentials are automatically purged from the operating system clipboard after 30–45 seconds with SHA-256 digest validation to prevent overwriting user data if the clipboard changed.
 
 ### 2.4 Vector 4: Malicious Files, KDBX Imports, IPC Hijacking & Renderer Exploitation
@@ -114,12 +114,12 @@ Security engineering requires intellectual honesty about what is **out of scope*
 | **Transport Nonce** | 192 bits (24 bytes CSPRNG) | 192 bits (24 bytes CSPRNG) |
 | **Pairing Key Length** | 256 bits (32 bytes CSPRNG) | 256 bits (32 bytes CSPRNG) |
 | **Dual-Key Derivation** | HKDF-SHA256 (`VaultKey`, `SyncKey`) | HKDF-SHA256 (`VaultKey`, `SyncKey`) |
-| **Guarded Key Memory** | `sodium_malloc` + `mprotect` + `sodium_memzero` | Native SecureStore / hardware keystore |
-| **Passkeys (WebAuthn)** | `ES256` (`-7`), `EdDSA` (`-8`), `ML-DSA-44/65/87` (`-48`/`-49`/`-50`, RFC 9964) + Canonical CBOR | Planned (`v1.1` Credential Manager) |
+| **Guarded Key Memory** | `sodium_malloc` + `mprotect` + `sodium_memzero` | Android Keystore (`flutter_secure_storage`) + ephemeral in-memory session encryption |
+| **Passkeys (WebAuthn)** | `ES256` (`-7`), `EdDSA` (`-8`), `ML-DSA-44/65/87` (`-48`/`-49`/`-50`, RFC 9964) + Canonical CBOR | Android 14+ `CredentialProviderService` (`FuinCredentialProviderService`) with `BiometricPrompt` |
 | **OpenSSH Agent** | `Ed25519` & `ECDSA P-256` (`~/.fuin/ssh-agent.sock`) | N/A (Desktop only) |
 | **Release Verification** | Hybrid `Ed25519 + ML-DSA-65` (NIST FIPS 204) | OS / Store package signing |
 | **Portable Interop** | Open `.fuin` spec (`docs/VAULT_FORMAT.md`) + KDBX 4.0 | Open `.fuin` format compatible |
-| **Storage Durability** | Atomic write + fsync + commit journal | Sandboxed storage + hardware SecureStore |
+| **Storage Durability** | Atomic write + fsync + commit journal | Sandboxed storage + atomic `.tmp`/`.bak` writes + Android Keystore (`allowBackup="false"`) |
 
 ### 4.1 Post-Quantum & Post-AI Cryptographic Posture
 
@@ -149,12 +149,12 @@ Open any standard network inspection tool:
 ### Step 2: Normal Usage Observation
 1. Launch Fuin Desktop.
 2. Unlock your vault, create new entries, search, and copy passwords.
-3. **Result:** Observe exactly **0 outbound network packets**. Fuin makes zero calls to any remote server or IP address.
+3. **Result:** With automatic startup update checks disabled in Settings, observe **0 outbound network packets**. (During beta, startup update checks query the public GitHub Releases API over HTTPS unless disabled in Settings.)
 
 ### Step 3: Local P2P Sync Observation
 1. Connect your computer and mobile phone to the same Wi-Fi router (or activate your phone's Personal Hotspot).
-2. On Desktop, click **Eşitle (Sync)**.
-3. On Mobile, tap **Eşitle (Sync)**.
+2. On Desktop, click **Sync**.
+3. On Mobile, tap **Sync**.
 4. **Result:**
    - Observe strictly local RFC1918 traffic (e.g. `192.168.1.X` to `192.168.1.Y`) over the ephemeral port.
    - All payload packets are ciphertext (`XChaCha20-Poly1305`).
@@ -167,6 +167,6 @@ Open any standard network inspection tool:
 
 Fuin adheres to the [RFC 9116](https://datatracker.ietf.org/doc/html/rfc9116) reporting specification:
 - **Security Contact:** `mailto:hellofuin@gmail.com`
-- **Security Policy:** [/.well-known/security.txt](file:///.well-known/security.txt)
+- **Security Policy:** [/.well-known/security.txt](../.well-known/security.txt)
 - **Vulnerability Reporting:** [GitHub Security Advisories](https://github.com/Sombooo/Fuin/security/advisories)
 - **Response Commitment:** All valid security advisories receive an initial response within 48 hours. Fixes are prioritized and released with full cryptographic disclosure.

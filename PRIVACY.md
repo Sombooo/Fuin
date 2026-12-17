@@ -8,7 +8,7 @@ Fuin is built on a strict **local-first, zero-knowledge** privacy model.
 - **No Telemetry or Analytics:** Neither Fuin Desktop nor Fuin Mobile includes any analytics SDKs, crash reporters, or usage trackers.
 
 ## 2. Local Data Storage
-All passwords, TOTP seeds, categories, and notes are encrypted with **AES-256-GCM** and stored exclusively on your local device filesystem (`0o600` owner-only permissions on Desktop; sandboxed app storage and hardware-backed `SecureStore` on Mobile).
+All passwords, TOTP seeds, categories, and notes are encrypted with **AES-256-GCM** and stored exclusively on your local device filesystem (`0o600` owner-only permissions on Desktop; sandboxed app storage and hardware-backed Android Keystore (`flutter_secure_storage`) on Mobile).
 
 ## 3. Cross-Device Synchronization
 Your data only moves between your own devices when you explicitly initiate a sync session:

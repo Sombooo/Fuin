@@ -85,7 +85,7 @@ async function run() {
         id: 'entry-1',
         type: 'login',
         site: 'GitHub',
-        username: 'kadir',
+        username: 'sombo',
         password: 'pw1',
         tags: ['dev', '2fa', 'dev'],
         customFields: [
@@ -101,7 +101,7 @@ async function run() {
         id: 'entry-1',
         type: 'login',
         site: 'GitHub',
-        username: 'kadir',
+        username: 'sombo',
         password: 'pw1',
         tags: ['dev', '2fa', 'prod'],
         customFields: [

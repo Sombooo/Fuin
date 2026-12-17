@@ -251,7 +251,7 @@ async function run() {
         type: 'login',
         title: 'Türk Bankası & Finans',
         site: 'Türk Bankası & Finans',
-        username: 'kadir@örnek.com',
+        username: 'sombo@örnek.com',
         password: '  LeadingAndTrailingSpace!ğüşiöç  ',
         url: 'https://banka.example.com/login?a=1&b=2',
         notes: 'Satır 1\nSatır 2 <özel>',
@@ -320,7 +320,7 @@ async function run() {
     const login = res.entries.find((e) => e.type === 'login');
     assert.ok(login);
     assert.strictEqual(login.title, 'Türk Bankası & Finans');
-    assert.strictEqual(login.username, 'kadir@örnek.com');
+    assert.strictEqual(login.username, 'sombo@örnek.com');
     assert.strictEqual(login.password, '  LeadingAndTrailingSpace!ğüşiöç  ');
     assert.strictEqual(login.url, 'https://banka.example.com/login?a=1&b=2');
     assert.strictEqual(login.notes, 'Satır 1\nSatır 2 <özel>');
@@ -444,7 +444,7 @@ async function run() {
       type: 'fuin/vault',
       categories: [],
       entries: [
-        { id: 'a1', type: 'login', title: 'GitHub', username: 'kadir', password: 'gh-secret-value' },
+        { id: 'a1', type: 'login', title: 'GitHub', username: 'sombo', password: 'gh-secret-value' },
       ],
     };
 
@@ -479,7 +479,7 @@ async function run() {
       );
       assert.strictEqual(cli.status, 0, `CLI exited with ${cli.status}: ${cli.stderr}`);
       const parsedOut = JSON.parse(fs.readFileSync(outFile, 'utf8'));
-      assert.strictEqual(parsedOut.entries[0].username, 'kadir');
+      assert.strictEqual(parsedOut.entries[0].username, 'sombo');
       assert.strictEqual(parsedOut.entries[0].password, 'gh-secret-value');
       if (process.platform !== 'win32') {
         const mode = fs.statSync(outFile).mode & 0o777;

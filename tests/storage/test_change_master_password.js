@@ -436,7 +436,7 @@ test('1.4 app.js registers Change Master Password listeners and scrubs state in 
     const oldPw = 'OldMasterPass#2026';
     const initialEnc = realEncrypt({ type: 'fuin/vault', categories: [], entries: [] }, oldPw);
     const sb = createSandbox({ lang: 'en', initialVaultEnc: initialEnc });
-    await sb.setSession(oldPw, [{ id: 'e1', type: 'login', site: 'GitHub', username: 'kadir', password: 'secret-value' }]);
+    await sb.setSession(oldPw, [{ id: 'e1', type: 'login', site: 'GitHub', username: 'sombo', password: 'secret-value' }]);
 
     sb.elements.get('curPwInp').value = 'WrongCurrentPass!';
     sb.elements.get('newMasterPwInp').value = 'NewMasterPass#2026';
@@ -505,7 +505,7 @@ test('1.4 app.js registers Change Master Password listeners and scrubs state in 
     const recClean = existingRecKey.replace(/-/g, '');
 
     const plainEntries = [
-      { id: 'login-1', type: 'login', site: 'GitHub', username: 'kadir', password: 'gh-secret-password', totp: 'JBSWY3DPEHPK3PXP', history: [{ password: 'old-gh-password', date: 1700000000000 }] },
+      { id: 'login-1', type: 'login', site: 'GitHub', username: 'sombo', password: 'gh-secret-password', totp: 'JBSWY3DPEHPK3PXP', history: [{ password: 'old-gh-password', date: 1700000000000 }] },
       { id: 'card-1', type: 'card', site: 'Bank', cardNumber: '4111222233334444', cardCvv: '987', cardPin: '4321' },
       { id: 'note-1', type: 'note', site: 'SSH Key', secureNote: 'PRIVATE-KEY-CONTENT' },
     ];
@@ -720,7 +720,7 @@ test('1.4 app.js registers Change Master Password listeners and scrubs state in 
         id: 'hist-1',
         type: 'login',
         site: 'GitHub',
-        username: 'kadir',
+        username: 'sombo',
         password: 'CurrentPassword!1',
         history: [{ password: 'PlaintextHistorySecret!99', date: Date.now() }],
       }

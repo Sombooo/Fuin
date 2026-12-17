@@ -90,7 +90,7 @@ Every entry object carries common metadata:
 - `id` (`string`, UUID v4)
 - `type` (`"login" | "card" | "note"`)
 - `title` / `site` (`string`)
-- `category` (`string`, e.g. `"Genel"`, `"Diğer"`, `"Work"`)
+- `category` (`string`, e.g. `"General"`, `"Personal"`, `"Work"`)
 - `fav` (`boolean`)
 - `reprompt` (`boolean`, optional master-password re-prompt flag)
 - `note` / `notes` (`string`)

@@ -306,12 +306,12 @@ async function asyncTest(desc, fn) {
   });
 
   test('parseOtpAuthUri parses standard otpauth://totp QR payloads cleanly', () => {
-    const uri = 'otpauth://totp/GitHub:kadir%40example.com?secret=jbsw%20y3dp%20ehpk%203pxp&issuer=GitHub&digits=6&period=30';
+    const uri = 'otpauth://totp/GitHub:sombo%40example.com?secret=jbsw%20y3dp%20ehpk%203pxp&issuer=GitHub&digits=6&period=30';
     const parsed = totp.parseOtpAuthUri(uri);
     assert.strictEqual(parsed.valid, true);
     assert.strictEqual(parsed.secret, 'JBSWY3DPEHPK3PXP');
     assert.strictEqual(parsed.issuer, 'GitHub');
-    assert.strictEqual(parsed.account, 'kadir@example.com');
+    assert.strictEqual(parsed.account, 'sombo@example.com');
     assert.strictEqual(parsed.digits, 6);
     assert.strictEqual(parsed.period, 30);
   });

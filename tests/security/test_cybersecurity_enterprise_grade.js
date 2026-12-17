@@ -581,8 +581,8 @@ test('12a. Desktop sync, QR, pairing ve yedek geri yükleme tüm hassas alanlar�
 
     // Two distinct cards with identical bank name & cardholder name must NOT collide in sync-lan merge
     const cardMergeRes = syncLan.mergeVaultEntries(
-      [{ id: 'card-a', type: 'card', site: 'Garanti', username: 'Kadir', cardholderName: 'Kadir', cardLastFour: '1111', updatedAt: 1000 }],
-      [{ id: 'card-b', type: 'card', site: 'Garanti', username: 'Kadir', cardholderName: 'Kadir', cardLastFour: '2222', updatedAt: 2000 }]
+      [{ id: 'card-a', type: 'card', site: 'Garanti', username: 'Sombo', cardholderName: 'Sombo', cardLastFour: '1111', updatedAt: 1000 }],
+      [{ id: 'card-b', type: 'card', site: 'Garanti', username: 'Sombo', cardholderName: 'Sombo', cardLastFour: '2222', updatedAt: 2000 }]
     );
     assert.strictEqual(cardMergeRes.mergedEntries.length, 2, 'Aynı banka/isimli iki farklı kart senkronizasyonda ezilmemelidir');
 

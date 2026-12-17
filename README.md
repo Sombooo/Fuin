@@ -19,9 +19,9 @@ An offline-first password, passkey, SSH key, card, and 2FA manager—no accounts
 
 ## An Honest Note
 
-I built **Fuin** with the help of **AI coding tools**. There’s no big backstory—I simply wanted to build it, so I did. I’ve been working on it for a long time and I’m not stopping anytime soon.
+I built **Fuin** with the help of **AI coding tools**. There’s no big backstory—I simply wanted to build it, so I did. I’ve been working on it for a long time and I’m not going to stop.
 
-I’m a solo builder, not a security company. I use and test Fuin every day, **but** no software is bug-free and Fuin hasn’t had an external third-party audit yet. Also, prebuilt installers aren’t code-signed for now, so macOS/Windows may show an "unrecognized developer" warning unless you build from source. Please don’t move your entire digital life over on day one—keep your current manager while testing, inspect the code, and let me know if anything feels off.
+I’m a solo builder, not a security company. I use and test Fuin every day, **but** no software is bug-free and Fuin hasn’t had an external third-party audit yet. Also, prebuilt installers aren’t code-signed for now, so macOS/Windows may show an "unrecognized developer" warning unless you build from source. Please don’t move your entire digital life over on day one—keep your current manager while testing. If something doesn’t work as expected, I’m genuinely sorry—let me know and I’ll do my best to fix it right away.
 
 <br />
 

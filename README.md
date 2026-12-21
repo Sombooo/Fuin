@@ -8,6 +8,7 @@
 An offline-first password, passkey, SSH key, card, and 2FA manager—no accounts, no telemetry, and no cloud servers.
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Sombooo/Fuin/badge)](https://scorecard.dev/viewer/?uri=github.com/Sombooo/Fuin)
 [![Platform: macOS | Windows](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgray.svg)](#)
 [![Browser: Chrome | Firefox](https://img.shields.io/badge/Extensions-Chrome%20%7C%20Firefox-5a9a6e.svg)](./browser-extension/README.md)
 [![Companion: Fuin Mobile](https://img.shields.io/badge/Mobile-Android-366347.svg)](https://github.com/Sombooo/FuinMobile)

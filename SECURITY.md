@@ -53,3 +53,6 @@ We welcome security researchers and independent auditors to inspect Fuin's open-
 - **RFC 9116 Policy:** [/.well-known/security.txt](./.well-known/security.txt)
 - **Confidential Advisories:** Please report vulnerabilities via [GitHub Security Advisories](https://github.com/Sombooo/Fuin/security/advisories) or email before public disclosure.
 - **Response SLA:** We acknowledge all valid security reports within 48 hours and prioritize patch releases. Confirmed researchers are acknowledged in release notes.
+
+## 7. Release Verification
+- Step-by-step instructions for verifying release checksums (`SHA256SUMS.txt`), detached hybrid post-quantum signatures (**Ed25519 + ML-DSA-65**), and SLSA build provenance are documented in [`VERIFYING_RELEASES.md`](./VERIFYING_RELEASES.md).

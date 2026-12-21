@@ -11,6 +11,7 @@
     "test:fast": "node scripts/check-static.js && node scripts/run_all_tests.js --fast",
     "test:fuzz": "node scripts/run_all_tests.js --fuzz",
     "checksums": "node scripts/generate_checksums.js",
+    "sbom": "node scripts/generate_sbom.js",
     "release:keygen": "node scripts/sign_release.js keygen",
     "release:sign": "node scripts/sign_release.js sign",
     "release:verify": "node scripts/sign_release.js verify",
@@ -20,25 +21,28 @@
     "build-linux": "electron-builder --linux"
   },
   "devDependencies": {
-    "@electron/rebuild": "^4.2.0",
-    "electron": "^42.11.16",
-    "electron-builder": "^26.15.3"
+    "@electron/fuses": "1.8.0",
+    "@electron/rebuild": "4.2.0",
+    "electron": "42.11.18",
+    "electron-builder": "26.15.3"
   },
   "overrides": {
-    "tar": "^8.1.5",
-    "minimatch": "^11.0.12",
-    "glob": "^15.0.3",
-    "rimraf": "^6.1.4"
+    "tar": "8.1.5",
+    "minimatch": "11.0.12",
+    "glob": "15.0.3",
+    "rimraf": "6.1.4",
+    "semver": "7.8.6",
+    "cross-spawn": "7.1.2"
   },
   "dependencies": {
-    "argon2": "^0.31.2",
-    "base45": "^2.0.1",
-    "cbor": "^10.0.12",
-    "crc-32": "^1.2.2",
-    "node-machine-id": "^1.1.12",
-    "sodium-native": "^5.1.0",
-    "zstdify": "^1.4.0",
-    "zxcvbn": "^4.4.2"
+    "argon2": "0.31.2",
+    "base45": "2.0.1",
+    "cbor": "10.0.12",
+    "crc-32": "1.2.2",
+    "node-machine-id": "1.1.12",
+    "sodium-native": "5.1.0",
+    "zstdify": "1.4.0",
+    "zxcvbn": "4.4.2"
   },
   "build": {
     "appId": "com.fuin.app",

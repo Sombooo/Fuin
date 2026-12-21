@@ -1,0 +1,260 @@
+name: Release Build (SLSA Provenance + SBOM)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-gate:
+    name: Verify Source, Tests, Extension ZIPs & SBOM
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify release tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          PKG_VER="v$(node -p "require('./package.json').version")"
+          if [ "$PKG_VER" != "$TAG_NAME" ]; then
+            echo "ERROR: Tag '$TAG_NAME' does not match package.json version '$PKG_VER'" >&2
+            exit 1
+          fi
+          echo "Verified tag matches package.json version: $TAG_NAME"
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+
+      - name: Install system dependencies for native crypto builds
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential python3 libsecret-1-dev
+
+      - name: Install NPM dependencies (ignore-scripts + verified argon2 prebuild)
+        run: |
+          npm ci --ignore-scripts
+          mkdir -p node_modules/argon2/lib/binding/napi-v3
+          curl -fsSL https://github.com/ranisalt/node-argon2/releases/download/v0.31.2/argon2-v0.31.2-napi-v3-linux-x64-glibc.tar.gz -o /tmp/argon2-linux.tar.gz
+          echo "255e7b6b13bd373e9714f05b4b137262a4362f9e4cc2a86a162e461c611fe17c  /tmp/argon2-linux.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/argon2-linux.tar.gz --strip-components=1 -C node_modules/argon2/lib/binding/napi-v3/
+          rm -f /tmp/argon2-linux.tar.gz
+
+      - name: Build Deterministic Browser Extension Archives
+        run: node scripts/build-extension-zips.js
+
+      - name: Static Syntax & Packaging Integrity Check
+        run: npm run lint
+
+      - name: Run Full Domain Security & Regression Test Suites
+        run: npm test
+
+      - name: Production Dependency Audit (Moderate+)
+        run: npm audit --omit=dev --audit-level=moderate
+
+      - name: Generate CycloneDX & SPDX SBOMs
+        run: node scripts/generate_sbom.js release-sbom
+
+      - name: Upload Extension ZIPs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-extensions
+          path: |
+            fuin-extension-chrome.zip
+            fuin-extension-firefox.zip
+            fuin-extension.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload SBOM Files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-sbom
+          path: |
+            release-sbom/fuin-sbom.cdx.json
+            release-sbom/fuin-sbom.spdx.json
+          if-no-files-found: error
+          retention-days: 14
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.platform }})
+    needs: verify-gate
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: macos-arm64
+            builder_args: '--mac --arm64 --publish never'
+            artifact_glob: 'dist/*.dmg'
+          - os: windows-latest
+            platform: windows-x64
+            builder_args: '--win --x64 --publish never'
+            artifact_glob: 'dist/*.exe'
+          - os: ubuntu-latest
+            platform: linux-x64
+            builder_args: '--linux --x64 --publish never'
+            artifact_glob: 'dist/*.AppImage'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+
+      - name: Install system dependencies (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential python3 libsecret-1-dev
+
+      - name: Install NPM dependencies
+        shell: bash
+        run: npm ci
+
+      - name: Build Desktop Installer
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          BUILDER_ARGS: ${{ matrix.builder_args }}
+          ARTIFACT_GLOB: ${{ matrix.artifact_glob }}
+        run: |
+          set -euo pipefail
+          read -r -a args <<< "$BUILDER_ARGS"
+          npm exec --no -- electron-builder -- "${args[@]}"
+          shopt -s nullglob
+          built=($ARTIFACT_GLOB)
+          if [ "${#built[@]}" -eq 0 ]; then
+            echo "ERROR: No installer matched '$ARTIFACT_GLOB'" >&2
+            exit 1
+          fi
+          printf 'Built artifact: %s\n' "${built[@]}"
+
+      - name: Generate SLSA Build Provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ matrix.artifact_glob }}
+
+      - name: Upload Desktop Installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: ${{ matrix.artifact_glob }}
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-draft-release:
+    name: Assemble Checksums, Attest SBOM & Draft Release
+    needs: [verify-gate, build-desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.x'
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate unified SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/generate_checksums.js release-assets
+          if [ ! -s release-assets/SHA256SUMS.txt ]; then
+            echo "ERROR: release-assets/SHA256SUMS.txt is missing or empty" >&2
+            exit 1
+          fi
+          echo "=== Staged release assets ==="
+          ls -lh release-assets
+          echo "=== SHA256SUMS.txt ==="
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Attest Extension Archives and Checksums (SLSA Provenance)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-assets/*.zip
+            release-assets/SHA256SUMS.txt
+
+      - name: Attest CycloneDX SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: |
+            release-assets/*.dmg
+            release-assets/*.exe
+            release-assets/*.AppImage
+            release-assets/*.zip
+          sbom-path: release-assets/fuin-sbom.cdx.json
+
+      - name: Upload Dry-Run Release Bundle
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-bundle-dryrun
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Create or update Draft GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(release-assets/*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "ERROR: No files found in release-assets/" >&2
+            exit 1
+          fi
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$TAG_NAME" "${files[@]}" \
+              --draft \
+              --title "Fuin $TAG_NAME" \
+              --generate-notes \
+              --notes $'---\n**Maintainer checklist before publishing:** Download `SHA256SUMS.txt`, sign offline on your trusted machine with `npm run release:sign -- SHA256SUMS.txt`, upload `SHA256SUMS.txt.sig`, then publish this release.\n\n**Verification:** See `VERIFYING_RELEASES.md`.'
+          fi

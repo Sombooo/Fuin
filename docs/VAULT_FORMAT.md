@@ -122,6 +122,24 @@ node scripts/fuin-decrypt.js /path/to/fuin.enc --out recovered-vault.json
 printf '%s' "$MASTER_PW" | node scripts/fuin-decrypt.js mobile.fuin --kdf argon2id-64m-3t-1p --password-stdin
 ```
 
+### Using the Independent Python Decryptor & KAT Verifier
+
+`scripts/fuin-decrypt.py` has zero dependency on Node.js or Fuin application code. It works with `argon2-cffi` + `cryptography`, or directly via system OpenSSL 3.2+ / 4.x `libcrypto` (`ctypes`) with no `pip` install required:
+
+```bash
+# Verify official RFC 9106 (Argon2id), NIST SP 800-38D (AES-256-GCM), and RFC 6238 (TOTP) vectors
+python3 scripts/fuin-decrypt.py --self-test
+
+# Interactive hidden password prompt (prints JSON to stdout)
+python3 scripts/fuin-decrypt.py /path/to/fuin-kasa-2026-12-02.fuin
+
+# Write decrypted JSON to a 0600 file
+python3 scripts/fuin-decrypt.py /path/to/fuin.enc --out recovered-vault.json
+
+# Mobile backup profile via stdin
+printf '%s' "$MASTER_PW" | python3 scripts/fuin-decrypt.py mobile.fuin --kdf argon2id-64m-3t-1p --password-stdin
+```
+
 ### Reference Python Algorithm
 
 Using `argon2-cffi` and `cryptography`:

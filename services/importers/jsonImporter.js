@@ -62,14 +62,8 @@
 
   function sanitizeCardBrand(rawBrand) {
     if (typeof rawBrand !== 'string') return '';
-    var cleaned = rawBrand
-      .replace(/<[^>]*>/g, '')
-      .replace(/[<>"'`&]/g, '')
-      .replace(/[\u0000-\u001f\u007f]/g, '')
-      .trim()
-      .slice(0, 32);
-    if (!cleaned) return '';
-    var lower = cleaned.toLowerCase();
+    var lower = rawBrand.trim().toLowerCase();
+    if (!lower || lower.length > 32) return '';
     var brandMap = {
       troy: 'Troy',
       visa: 'Visa',

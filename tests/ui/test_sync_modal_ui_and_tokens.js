@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * FUIN UI Polish Sprint — Challenger 1 Adversarial Verification Suite
+ * FUIN Desktop Sync Modal UI & Design Token Verification Suite
  * Verifies Desktop UI changes in renderer/index.html and renderer/app.js.
  */
 
@@ -10,7 +10,7 @@ const path = require('path');
 const assert = require('assert');
 
 console.log('═══════════════════════════════════════════════════════════════');
-console.log('FUIN UI POLISH — CHALLENGER 1 DESKTOP UI VERIFICATION');
+console.log('FUIN DESKTOP SYNC MODAL UI & DESIGN TOKEN VERIFICATION');
 console.log('═══════════════════════════════════════════════════════════════\n');
 
 let passCount = 0;
@@ -203,7 +203,7 @@ test('app.js validates sync password requirement before initiating sync', () => 
 // ── SUMMARY ─────────────────────────────────────────────────────────────────
 
 console.log('\n═══════════════════════════════════════════════════════════════');
-console.log(`CHALLENGER 1 RESULT: ${passCount} PASSED, ${failCount} FAILED`);
+console.log(`SYNC MODAL UI RESULT: ${passCount} PASSED, ${failCount} FAILED`);
 console.log('═══════════════════════════════════════════════════════════════\n');
 
 if (failCount > 0) {

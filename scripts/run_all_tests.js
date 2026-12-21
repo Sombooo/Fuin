@@ -23,11 +23,12 @@ const DOMAIN_SUITES = [
   { domain: 'crypto', file: 'tests/crypto/test_totp_engine.js', fast: true },
   { domain: 'crypto', file: 'tests/crypto/test_memory_and_custom_fields.js', fast: true },
   { domain: 'crypto', file: 'tests/crypto/test_kdbx_and_vault_format.js', fast: false },
+  { domain: 'crypto', file: 'tests/crypto/test_rfc_nist_kat_and_python_interop.js', fast: false },
 
   // storage
-  { domain: 'storage', file: 'tests/storage/test_challenger_durability_wal.js', fast: true },
+  { domain: 'storage', file: 'tests/storage/test_vault_wal_durability.js', fast: true },
   { domain: 'storage', file: 'tests/storage/test_recovery_atomicity.js', fast: false },
-  { domain: 'storage', file: 'tests/storage/test_challenger_storage_kdf.js', fast: false },
+  { domain: 'storage', file: 'tests/storage/test_atomic_storage_and_kdf_portability.js', fast: false },
   { domain: 'storage', file: 'tests/storage/test_change_master_password.js', fast: false },
 
   // sync
@@ -52,21 +53,22 @@ const DOMAIN_SUITES = [
   { domain: 'extensions', file: 'tests/extensions/test_passkey_webauthn.js', fast: true },
 
   // security & audit suites
-  { domain: 'security', file: 'tests/security/test_master_adversarial_security_suite.js', fast: true },
-  { domain: 'security', file: 'tests/security/test_cloudflare_security_audit.js', fast: true },
-  { domain: 'security', file: 'tests/security/test_cybersecurity_enterprise_grade.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_ipc_lockout_and_lan_adversarial.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_electron_process_and_crypto_invariants.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_sync_merge_and_unicode_hardening.js', fast: true },
   { domain: 'security', file: 'tests/security/test_local_isolation_hardening.js', fast: true },
   { domain: 'security', file: 'tests/security/test_security_audit_desktop_core.js', fast: false },
   { domain: 'security', file: 'tests/security/test_prelaunch_audit_remediations.js', fast: true },
   { domain: 'security', file: 'tests/security/test_threat_model_hardenings.js', fast: false },
   { domain: 'security', file: 'tests/security/test_phase3_1_remediation.js', fast: false },
   { domain: 'security', file: 'tests/security/test_remediation_suite.js', fast: true },
-  { domain: 'security', file: 'tests/security/test_adversarial_challenger_1.js', fast: true },
-  { domain: 'security', file: 'tests/security/test_adversarial_remediation_challenge.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_snapshot_native_host_and_reveal.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_domain_isolation_and_extension_remediations.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_electron_fuses_and_modular_main.js', fast: true },
 
   // ui & resilience
-  { domain: 'ui', file: 'tests/ui/test_bitwarden_grade_features.js', fast: true },
-  { domain: 'ui', file: 'tests/ui/test_challenger_ui_polish.js', fast: true },
+  { domain: 'ui', file: 'tests/ui/test_reprompt_history_and_emergency_kit.js', fast: true },
+  { domain: 'ui', file: 'tests/ui/test_sync_modal_ui_and_tokens.js', fast: true },
   { domain: 'ui', file: 'tests/ui/test_whats_new_changelog.js', fast: true },
   { domain: 'ui', file: 'tests/ui/test_updater_sha256.js', fast: true },
   { domain: 'ui', file: 'tests/ui/test_pc_resilience_and_ux_regressions.js', fast: true },

@@ -593,16 +593,17 @@ async function run() {
       false
     );
 
-    // Static invariants across main.js, preload.js, renderer/app.js
+    // Static invariants across main.js, main/ipc/sshPasskeyIpc.js, preload.js, renderer/app.js
     const mainSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'main.js'), 'utf8');
+    const sshPasskeySrc = fs.readFileSync(path.join(__dirname, '..', '..', 'main', 'ipc', 'sshPasskeyIpc.js'), 'utf8');
     const preloadSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'preload.js'), 'utf8');
     const appSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'app.js'), 'utf8');
 
     assert.ok(preloadSrc.includes("ipcRenderer.invoke('passkey-approve-get'"), 'preload must expose passkey-approve-get');
-    assert.ok(mainSrc.includes("ipcMain.handle('passkey-approve-get'"), 'main.js must handle passkey-approve-get');
-    assert.ok(mainSrc.includes('promptPasskeyAccountChoice'), 'main.js must offer multi-account Passkey chooser');
+    assert.ok(sshPasskeySrc.includes("ipcMain.handle('passkey-approve-get'"), 'main/ipc/sshPasskeyIpc.js must handle passkey-approve-get');
+    assert.ok(sshPasskeySrc.includes('promptPasskeyAccountChoice'), 'main/ipc/sshPasskeyIpc.js must offer multi-account Passkey chooser');
     assert.ok(mainSrc.includes('passkeyApprovalStore.clear()'), 'main.js must clear pending Passkey approvals on lock');
-    assert.ok(mainSrc.includes('passkeyApprovalStore.consume('), 'main.js must consume bound approval token in passkey-sign-crypto');
+    assert.ok(sshPasskeySrc.includes('passkeyApprovalStore.consume('), 'main/ipc/sshPasskeyIpc.js must consume bound approval token in passkey-sign-crypto');
 
     const getReqIdx = appSrc.indexOf('api.onExtPasskeyGetRequest(');
     assert.ok(getReqIdx > 0, 'renderer/app.js must register onExtPasskeyGetRequest');

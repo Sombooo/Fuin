@@ -1,7 +1,7 @@
 /**
  * ══════════════════════════════════════════════════════════════════════════════
- * FUIN COMPREHENSIVE SECURITY AUDIT & HARDENING TEST SUITE
- * Methodology & Verification derived from cloudflare/security-audit-skill
+ * FUIN ELECTRON PROCESS, IPC, DOM ESCAPING & CRYPTO INVARIANTS SUITE
+ * Verifies screen protection, protocol filtering, sanitization, and crypto primitives
  * ══════════════════════════════════════════════════════════════════════════════
  */
 'use strict';
@@ -115,7 +115,8 @@ const hasProtocolValidation = mainJsContent.includes("parsed.protocol === 'https
 report('3.2 Open URL strictly restricts external navigation to https: and http: (blocks javascript:, file:, data:)', hasProtocolValidation);
 
 // 3.3 Zeroization on Vault Decrypt and Encrypt
-const hasZeroizationEncrypt = mainJsContent.includes('vaultKey.fill(0)') && mainJsContent.includes('jsonBuf.fill(0)');
+const cryptoIpcContent = fs.readFileSync(path.join(__dirname, '..', '..', 'main', 'ipc', 'cryptoIpc.js'), 'utf8');
+const hasZeroizationEncrypt = cryptoIpcContent.includes('vaultKey.fill(0)') && cryptoIpcContent.includes('jsonBuf.fill(0)');
 report('3.3 Cryptographic key buffers and plaintext JSON are zeroized (fill(0)) in finally blocks', hasZeroizationEncrypt);
 
 // ─────────────────────────────────────────────────────────────────────────────

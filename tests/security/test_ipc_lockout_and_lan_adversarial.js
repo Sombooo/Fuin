@@ -1,6 +1,6 @@
 /**
  * ══════════════════════════════════════════════════════════════════════════════
- * FUIN MASTER ADVERSARIAL SECURITY SUITE
+ * FUIN IPC, LOCKOUT & LAN PROTOCOL ADVERSARIAL TEST SUITE
  * Exhaustive Verification against Cloudflare Security Audit Attack Classes
  * ══════════════════════════════════════════════════════════════════════════════
  */
@@ -28,7 +28,7 @@ function check(name, condition, details = '') {
 }
 
 console.log('═══════════════════════════════════════════════════════════════════════════');
-console.log('FUIN MASTER ADVERSARIAL SECURITY & HARDENING SUITE');
+console.log('FUIN IPC, LOCKOUT & LAN PROTOCOL ADVERSARIAL TEST SUITE');
 console.log('Exhaustive Verification across All Cloudflare Security Audit Classes');
 console.log('═══════════════════════════════════════════════════════════════════════════');
 
@@ -109,12 +109,12 @@ console.log('══════════════════════�
   // ─────────────────────────────────────────────────────────────────────────
   console.log('\n[Category 3: Brute-Force Rate Limiting & Tampering Resistance]');
 
-  const mainContent = fs.readFileSync(path.join(__dirname, '..', '..', 'main.js'), 'utf8');
+  const vaultStorageContent = fs.readFileSync(path.join(__dirname, '..', '..', 'main', 'vaultStorage.js'), 'utf8');
 
   // Verify HMAC verification on lockout state file
   check('3.1 Lockout state file uses HMAC authentication against tampering',
-    mainContent.includes("crypto.createHmac('sha256', machineId") &&
-    mainContent.includes('crypto.timingSafeEqual(hmacBuf, rawHmacBuf)'));
+    vaultStorageContent.includes("crypto.createHmac('sha256', machineId") &&
+    vaultStorageContent.includes('crypto.timingSafeEqual(hmacBuf, rawHmacBuf)'));
 
   // Verify exponential backoff calculation cannot produce NaN, negative or infinite values
   function calcBackoff(count) {

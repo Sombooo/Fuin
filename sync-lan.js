@@ -650,6 +650,7 @@ function mergeVaultEntries(localEntries, remoteEntries) {
             o.updatedAt || 0,
             o.deletedAt || 0
           ]);
+          // Ephemeral, non-persisted deterministic LWW conflict tie-breaker digest (matches FuinMobile); not password hashing or storage.
           const hashLoc = crypto.createHash('sha256').update(canonical(loc)).digest('hex');
           const hashRem = crypto.createHash('sha256').update(canonical(rem)).digest('hex');
           if (hashLoc >= hashRem) {

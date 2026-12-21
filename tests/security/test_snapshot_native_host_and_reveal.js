@@ -7,7 +7,7 @@ const os     = require('os');
 const net    = require('net');
 
 console.log('═'.repeat(70));
-console.log('CHALLENGER 1: ADVERSARIAL STRESS TEST HARNESS');
+console.log('FUIN SNAPSHOT, NATIVE HOST AUTH & REVEAL MODAL TEST SUITE');
 console.log('Sync V2 Full Snapshot Invariant, Native Host Auth, and Reveal Modal');
 console.log('═'.repeat(70));
 

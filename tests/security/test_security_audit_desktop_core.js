@@ -214,15 +214,15 @@ function sendHttpPost(port, urlPath, bodyObjOrStr, extraHeaders = {}) {
       assert.strictEqual(forged, false, 'set-unlock-state(true) must NEVER unlock when locked');
     });
 
-    await runTest('1.2 Locked mutating IPC handlers strictly reject (save-data, save-touchid-key, save-recovery-pair, save-recovery, save-master-enc, register-chrome-ext-id, decrypt-backup)', async () => {
+    await runTest('1.2 Locked mutating IPC handlers strictly reject (save-data, save-touchid-key, save-recovery-pair, register-chrome-ext-id, decrypt-backup) and deprecated handlers are removed', async () => {
       await assert.rejects(async () => mainHandlers['save-data'](null, 'tampered'), /Vault is locked/);
       await assert.rejects(async () => mainHandlers['save-touchid-key'](null, 'forged-key'), /Vault is locked/);
       await assert.rejects(
         async () => mainHandlers['save-recovery-pair'](null, { recovery: 'r', masterEnc: 'm' }),
         /Vault is locked/
       );
-      await assert.rejects(async () => mainHandlers['save-recovery'](null, 'r'), /Vault is locked/);
-      await assert.rejects(async () => mainHandlers['save-master-enc'](null, 'm'), /Vault is locked/);
+      assert.strictEqual(mainHandlers['save-recovery'], undefined);
+      assert.strictEqual(mainHandlers['save-master-enc'], undefined);
       await assert.rejects(
         async () => mainHandlers['register-chrome-ext-id'](null, { extensionId: 'a'.repeat(32) }),
         /Vault is locked/

@@ -1,0 +1,4 @@
+name: "Fuin CodeQL Configuration"
+paths-ignore:
+  - tests
+  - tests/**

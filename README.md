@@ -57,7 +57,7 @@ I’m a solo builder, not a security company. I use and test Fuin every day, **b
 - **Direct Phone Sync (LAN P2P):** Pair once with **[Fuin Mobile](https://github.com/Sombooo/FuinMobile)** (Android) via QR code, then sync edits both ways directly over your local Wi-Fi or hotspot.
 - **Browser Extensions:** Companion extensions for **[Chrome / Brave / Edge](https://chromewebstore.google.com/detail/fuin-%E2%80%94-password-autofill/fnnfdonpocachpdjkdjpgpmodjnahpbh)** and **[Firefox](https://addons.mozilla.org/en-US/firefox/addon/fuin-password-autofill/)** communicate strictly with Desktop over local native OS messaging—no external network requests, no silent background autofill ([setup guide](./browser-extension/README.md)).
 - **Health Check & Recovery:** Offline password generator, local weak/reused password audit, opt-in HaveIBeenPwned k-Anonymity check, and a local emergency recovery key.
-- **No Lock-In:** Bidirectional **KeePass (`.kdbx` 4.0)**, encrypted `.fuin` backups, imports from **Bitwarden**, **Proton Pass**, **1Password**, **LastPass**, and **Chrome CSV**, plus a standalone decrypt tool (`scripts/fuin-decrypt.js`).
+- **No Lock-In:** Bidirectional **KeePass (`.kdbx` 4.0)**, encrypted `.fuin` backups, imports from **Bitwarden**, **Proton Pass**, **1Password**, **LastPass**, and **Chrome CSV**, plus standalone decrypt tools (`scripts/fuin-decrypt.js` & `scripts/fuin-decrypt.py`).
 - **Comfort:** **Zen Dark** and **Warm Paper** themes, Turkish & English UI, and **Touch ID** unlock on macOS.
 
 ---
@@ -77,7 +77,7 @@ Want the same offline vault on your phone? Check out **[Fuin Mobile](https://git
 - **Passkeys & SSH Agent:** Local `ES256`, `EdDSA`, and `ML-DSA` (`RFC 9964`) passkeys; guarded `Ed25519` / `ECDSA P-256` SSH agent (`~/.fuin/ssh-agent.sock` / Windows named pipe) with per-sign OS confirmation.
 - **Post-Quantum & Release Integrity:** Zero RSA; 256-bit symmetric cryptography throughout; fail-closed hybrid **Ed25519 + ML-DSA-65** (`NIST FIPS 204`) release signature verification (`services/releaseSignature.js`).
 
-Docs: [`SECURITY.md`](./SECURITY.md) · [`PRIVACY.md`](./PRIVACY.md) · [`THREAT_MODEL.md`](./THREAT_MODEL.md) · [`docs/SECURITY_MODEL.md`](./docs/SECURITY_MODEL.md) · [`docs/VAULT_FORMAT.md`](./docs/VAULT_FORMAT.md)
+Docs: [`SECURITY.md`](./SECURITY.md) · [`PRIVACY.md`](./PRIVACY.md) · [`THREAT_MODEL.md`](./THREAT_MODEL.md) · [`docs/SECURITY_MODEL.md`](./docs/SECURITY_MODEL.md) · [`docs/VAULT_FORMAT.md`](./docs/VAULT_FORMAT.md) · [`VERIFYING_RELEASES.md`](./VERIFYING_RELEASES.md)
 
 ### Build from Source
 

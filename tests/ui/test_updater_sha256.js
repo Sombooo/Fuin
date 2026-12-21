@@ -284,6 +284,32 @@ function loadMainWithElectronMock(tmpDir, openedPaths = [], testPubKeys = null) 
         mainMod.parseSha256FromChecksumsText(sumsText, 'Fuin-missing.dmg'),
         null
       );
+
+      // Quoted filename and '*' binary indicator
+      const quotedSums = `${HASH_DMG} *"dist/Fuin-1.0.0-beta.12-arm64.dmg"`;
+      assert.strictEqual(
+        mainMod.parseSha256FromChecksumsText(quotedSums, 'Fuin-1.0.0-beta.12-arm64.dmg'),
+        HASH_DMG
+      );
+
+      // BSD filename containing parentheses and spaces
+      const bsdParenSums = `SHA256 (Fuin (arm64).dmg) = ${HASH_DMG}`;
+      assert.strictEqual(
+        mainMod.parseSha256FromChecksumsText(bsdParenSums, 'Fuin (arm64).dmg'),
+        HASH_DMG
+      );
+
+      // Adversarial long-whitespace lines must finish in linear time (< 100ms)
+      const t0 = Date.now();
+      assert.strictEqual(
+        mainMod.parseSha256FromChecksumsText(`${'a'.repeat(64)}${' '.repeat(50000)}\t`, 'Fuin.dmg'),
+        null
+      );
+      assert.strictEqual(
+        mainMod.parseSha256FromChecksumsText(`SHA256 (${' '.repeat(50000)}x`, 'Fuin.dmg'),
+        null
+      );
+      assert.ok(Date.now() - t0 < 100, 'parseSha256FromChecksumsText must not suffer ReDoS on long whitespace');
     });
 
     await runTest('6. isValidSha256Hex and isTrustedUpdateRedirectUrl enforce strict validation', () => {

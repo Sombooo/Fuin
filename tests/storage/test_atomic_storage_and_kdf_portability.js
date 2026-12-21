@@ -2,7 +2,7 @@
 
 /**
  * ============================================================================
- * CHALLENGER 2 ADVERSARIAL TEST SUITE: STORAGE ATOMICITY & KDF PORTABILITY
+ * FUIN ATOMIC STORAGE & KDF PORTABILITY TEST SUITE
  * ============================================================================
  * Focus Areas:
  * 1. writeAtomicSync: write-to-temp -> flush/fsync -> rename, permissions, concurrency
@@ -22,7 +22,7 @@ const crypto = require('crypto');
 const Module = require('module');
 
 console.log('═'.repeat(70));
-console.log('CHALLENGER 2: ADVERSARIAL STORAGE & KDF PORTABILITY STRESS HARNESS');
+console.log('FUIN ATOMIC STORAGE & KDF PORTABILITY TEST SUITE');
 console.log('═'.repeat(70));
 
 let passes = 0;
@@ -308,10 +308,17 @@ asyncCheck('2.2 [ADVERSARIAL] Empirical Test of MASTER_ENC_FILE 0-byte recovery 
   const backupDir = path.join(suite2Tmp, 'backups');
 
   // Step 1: Normal save v1
-  await mainHandlers['save-master-enc'](null, 'MASTER_KEY_V1');
+  await mainHandlers['save-recovery-pair'](null, {
+    recovery: 'REC_V1',
+    masterEnc: 'MASTER_KEY_V1',
+  });
+  await new Promise(r => setTimeout(r, 15));
 
-  // Step 2: Normal save v2 (triggers backupFile(MASTER_ENC_FILE))
-  await mainHandlers['save-master-enc'](null, 'MASTER_KEY_V2');
+  // Step 2: Normal save v2 (creates newer master.enc backup)
+  await mainHandlers['save-recovery-pair'](null, {
+    recovery: 'REC_V2',
+    masterEnc: 'MASTER_KEY_V2',
+  });
 
   const masterBackupFiles = fs.readdirSync(backupDir).filter(f => f.startsWith('fuin.master'));
   console.log('      [Observation] Master backup files created:', masterBackupFiles);
@@ -335,7 +342,7 @@ asyncCheck('2.2 [ADVERSARIAL] Empirical Test of MASTER_ENC_FILE 0-byte recovery 
     );
   }
 
-  assert.strictEqual(loaded, 'MASTER_KEY_V1');
+  assert.strictEqual(loaded, 'MASTER_KEY_V2');
 });
 
 // ────────────────────────────────────────────────────────────────────────────

@@ -2,7 +2,7 @@
 
 /**
  * ============================================================================
- * EMPIRICAL ADVERSARIAL CHALLENGER SUITE — REMEDIATION STRESS TESTING
+ * FUIN DOMAIN ISOLATION & EXTENSION REMEDIATIONS TEST SUITE
  * ============================================================================
  * Independent verification and stress testing of remediations across:
  *
@@ -41,7 +41,7 @@ const vm = require('vm');
 const Module = require('module');
 
 console.log('═'.repeat(78));
-console.log('EMPIRICAL ADVERSARIAL CHALLENGER SUITE: REMEDIATION STRESS TESTING');
+console.log('FUIN DOMAIN ISOLATION & EXTENSION REMEDIATIONS TEST SUITE');
 console.log('═'.repeat(78));
 
 let passes = 0;

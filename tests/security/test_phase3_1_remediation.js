@@ -651,8 +651,11 @@ require('../../main.js');
     assert.strictEqual(status.legacyBound, false, 'legacyBound must be false');
   });
 
-  await asyncCheck('6.2 save-recovery marks legacyBound as false and persists recovery', async () => {
-    await mainHandlers['save-recovery'](null, 'mock-recovery-ciphertext');
+  await asyncCheck('6.2 save-recovery-pair marks legacyBound as false and persists recovery', async () => {
+    await mainHandlers['save-recovery-pair'](null, {
+      recovery: 'mock-recovery-ciphertext',
+      masterEnc: 'mock-master-ciphertext',
+    });
     const status = await mainHandlers['get-recovery-status']();
     assert.strictEqual(status.exists, true, 'Recovery must exist');
     assert.strictEqual(status.legacyBound, false, 'Newly saved recovery must not be legacy bound');
@@ -660,8 +663,10 @@ require('../../main.js');
 
   await asyncCheck('6.3 Legacy hardware-bound decrypt triggers setRecoveryLegacyBound(true)', async () => {
     // Seed fuin.recovery and fuin.master.enc
-    await mainHandlers['save-recovery'](null, 'legacy-recovery-blob');
-    await mainHandlers['save-master-enc'](null, 'legacy-master-enc-blob');
+    await mainHandlers['save-recovery-pair'](null, {
+      recovery: 'legacy-recovery-blob',
+      masterEnc: 'legacy-master-enc-blob',
+    });
 
     // Simulate Pass 2 fallback by setting recovery legacy bound
     // We test that when Pass 2 detects recovery material, legacyBound is set to true
@@ -679,8 +684,11 @@ require('../../main.js');
   });
 
   await asyncCheck('6.4 Recovery regeneration clears legacyBound back to false', async () => {
-    // When user regenerates recovery, save-recovery is invoked
-    await mainHandlers['save-recovery'](null, 'freshly-regenerated-portable-recovery');
+    // When user regenerates recovery, save-recovery-pair is invoked
+    await mainHandlers['save-recovery-pair'](null, {
+      recovery: 'freshly-regenerated-portable-recovery',
+      masterEnc: 'freshly-regenerated-master-enc',
+    });
     const status = await mainHandlers['get-recovery-status']();
     assert.strictEqual(status.exists, true);
     assert.strictEqual(status.legacyBound, false, 'Regenerated recovery must clear legacyBound to false');

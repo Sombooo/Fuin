@@ -454,8 +454,8 @@ if (hasMobile && isFlutterMobile) {
 console.log('\n[10. EDGE-STOR-01: Recovery Pair Window 5 Commit Marker & Crash Recovery]');
 
 check('10.1 saveRecoveryPairSync writes and cleans up .commit marker', () => {
-  const mainJsPath = path.join(DESKTOP_ROOT, 'main.js');
-  const content = fs.readFileSync(mainJsPath, 'utf8');
+  const vaultStoragePath = path.join(DESKTOP_ROOT, 'main', 'vaultStorage.js');
+  const content = fs.readFileSync(vaultStoragePath, 'utf8');
   assert.ok(content.includes('.commit'), 'references commit marker');
   assert.ok(content.includes('hooks.failAfterCommitMarker'), 'supports failAfterCommitMarker hook');
 });
@@ -586,12 +586,12 @@ check('13.2 renderer/app.js calls saveRecoveryPair without dead fallback else br
   assert.ok(content.includes('await api.saveRecoveryPair(enc, masterEnc);'), 'app.js calls saveRecoveryPair directly');
 });
 
-check('13.3 main.js retains deprecated standalone handlers for test harness compatibility', () => {
+check('13.3 main.js removes deprecated standalone handlers and exposes only save-recovery-pair', () => {
   const mainJsPath = path.join(DESKTOP_ROOT, 'main.js');
   const content = fs.readFileSync(mainJsPath, 'utf8');
-  assert.ok(content.includes("ipcMain.handle('save-recovery'"), 'main.js retains save-recovery');
-  assert.ok(content.includes("ipcMain.handle('save-master-enc'"), 'main.js retains save-master-enc');
-  assert.ok(content.includes('DEPRECATED (IPC-IPC-01)'), 'handlers are annotated as DEPRECATED');
+  assert.ok(!content.includes("ipcMain.handle('save-recovery'"), 'main.js must not register deprecated save-recovery');
+  assert.ok(!content.includes("ipcMain.handle('save-master-enc'"), 'main.js must not register deprecated save-master-enc');
+  assert.ok(content.includes("ipcMain.handle('save-recovery-pair'"), 'main.js retains atomic save-recovery-pair');
 });
 
 // ── FINAL SUMMARY ───────────────────────────────────────────────────────────

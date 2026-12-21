@@ -117,13 +117,8 @@ function generateUuidString() {
 
 function sanitizeCardBrand(rawBrand) {
   if (typeof rawBrand !== 'string') return '';
-  const cleaned = rawBrand
-    .replace(/<[^>]*>/g, '')
-    .replace(/[<>"'`&]/g, '')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .trim()
-    .slice(0, 32);
-  if (!cleaned) return '';
+  const lower = rawBrand.trim().toLowerCase();
+  if (!lower || lower.length > 32) return '';
   const brandMap = {
     troy: 'Troy',
     visa: 'Visa',
@@ -136,7 +131,6 @@ function sanitizeCardBrand(rawBrand) {
     maestro: 'Maestro',
     generic: '',
   };
-  const lower = cleaned.toLowerCase();
   return Object.prototype.hasOwnProperty.call(brandMap, lower) ? brandMap[lower] : '';
 }
 
@@ -338,6 +332,9 @@ class InnerRandomStream {
 
 // ── Key Derivation & Verification ────────────────────────────────────────────
 
+// KDBX 4.0 specification mandates SHA-256(SHA-256(password)) strictly as the
+// composite-key pre-hash fed into Argon2id/Argon2d in deriveTransformedKey();
+// it is never used as a standalone password hash.
 function computeCompositeKey(password) {
   const pwBuf = Buffer.from(password, 'utf8');
   let pwHash = null;

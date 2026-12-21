@@ -2,9 +2,9 @@
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
- * FUIN TEST SUITE: test_cybersecurity_enterprise_grade.js
+ * FUIN TEST SUITE: test_sync_merge_and_unicode_hardening.js
  *
- * Enterprise Cybersecurity & Cryptographic Rigor Audit Suite:
+ * Sync Merge, Prototype Pollution & Unicode Hardening Suite:
  *   1. Adversarial Fuzzing & Prototype Pollution Invariance
  *   2. Unicode Bidirectional Spoofing & Injection Resilience
  *   3. Heterogeneous Multi-Type (Login / Card / Note) Two-Way LAN Merge
@@ -663,6 +663,8 @@ test('12a. Desktop sync, QR, pairing ve yedek geri yükleme tüm hassas alanlar�
   // ── TEST 14: POST-BETA.11 AUDIT SECURITY HARDENING & BOUNDARY CHECKS ──────────
   try {
     const mainJs = fs.readFileSync(path.join(__dirname, '..', '..', 'main.js'), 'utf8');
+    const updaterJs = fs.readFileSync(path.join(__dirname, '..', '..', 'main', 'updater.js'), 'utf8');
+    const cryptoIpcJs = fs.readFileSync(path.join(__dirname, '..', '..', 'main', 'ipc', 'cryptoIpc.js'), 'utf8');
     const appJs = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'app.js'), 'utf8');
 
     // 1. Production screen protection must require !app.isPackaged for dev screenshot flags
@@ -672,19 +674,19 @@ test('12a. Desktop sync, QR, pairing ve yedek geri yükleme tüm hassas alanlar�
     );
 
     // 2. install-update must use fs.lstatSync and reject symlinks
-    const instStart = mainJs.indexOf("ipcMain.handle('install-update'");
-    const instSlice = mainJs.slice(instStart, mainJs.indexOf('return true;', instStart));
+    const instStart = updaterJs.indexOf("ipcMain.handle('install-update'");
+    const instSlice = updaterJs.slice(instStart, updaterJs.indexOf('return true;', instStart));
     assert.ok(
       instSlice.includes('fs.lstatSync(resolvedPath)') && instSlice.includes('stat.isSymbolicLink()'),
       'install-update fs.lstatSync ile symlink reddi uygulamalıdır'
     );
 
-    // 3. decryptBackupPacket must require isUnlocked and resist prototype lookup ("__proto__" / "constructor")
-    const decStart = mainJs.indexOf('async function decryptBackupPacket(');
-    const decEnd = mainJs.indexOf("ipcMain.handle('decrypt-backup'", decStart);
+    // 3. decryptBackupPacket must require getIsUnlocked() and resist prototype lookup ("__proto__" / "constructor")
+    const decStart = cryptoIpcJs.indexOf('async function decryptBackupPacket(');
+    const decEnd = cryptoIpcJs.indexOf('// ── IPC: Temel crypto', decStart);
     assert.ok(decStart !== -1 && decEnd > decStart, 'decryptBackupPacket bloğu bulunmalıdır');
-    const decSlice = mainJs.slice(decStart, decEnd);
-    assert.ok(decSlice.includes('if (!isUnlocked)'), 'decryptBackupPacket kasa kilitliyken reddetmelidir');
+    const decSlice = cryptoIpcJs.slice(decStart, decEnd);
+    assert.ok(decSlice.includes('if (!getIsUnlocked())'), 'decryptBackupPacket kasa kilitliyken reddetmelidir');
 
     const seenKdfOpts = [];
     let mockUnlocked = false;
@@ -697,9 +699,9 @@ test('12a. Desktop sync, QR, pairing ve yedek geri yükleme tüm hassas alanlar�
       }
     };
     const decFn = new Function(
-      'crypto', 'argon2', 'getUnlocked', 'secureBuffer', 'unsecureBuffer',
-      `${decSlice.replace(/\bisUnlocked\b/g, 'getUnlocked()')}; return decryptBackupPacket;`
-    )(crypto, mockArgon2, () => mockUnlocked, () => {}, () => {});
+      'crypto', 'argon2', 'getIsUnlocked', 'secureBuffer', 'unsecureBuffer', 'zeroBuffer',
+      `${decSlice}; return decryptBackupPacket;`
+    )(crypto, mockArgon2, () => mockUnlocked, () => {}, () => {}, () => {});
 
     const sampleB64 = Buffer.alloc(80, 1).toString('base64');
     await assert.rejects(() => decFn(sampleB64, 'pw123', 'argon2id-128m-4t-1p'), /Vault is locked/);

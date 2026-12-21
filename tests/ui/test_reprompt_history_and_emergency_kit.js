@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 console.log('═'.repeat(75));
-console.log('FUIN TEST: BITWARDEN-GRADE SECURITY HARDENING FEATURES');
+console.log('FUIN TEST: REPROMPT, PASSWORD HISTORY, HEALTH & EMERGENCY KIT');
 console.log('═'.repeat(75));
 
 let passes = 0;
@@ -283,6 +283,7 @@ test('8. In-app update settings, asset resolver, download validation & clean UI'
   const indexHtml = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'index.html'), 'utf8');
   const updateMgr = require('../../renderer/modules/updateManager.js');
   const mainJs = fs.readFileSync(path.join(__dirname, '..', '..', 'main.js'), 'utf8');
+  const updaterJs = fs.readFileSync(path.join(__dirname, '..', '..', 'main', 'updater.js'), 'utf8');
 
   // 8.1 No third-party corporate mentions in autofill UI
   assert.ok(!indexHtml.includes('Bitwarden gibi'), 'index.html must not mention Bitwarden in autofill settings');
@@ -311,27 +312,27 @@ test('8. In-app update settings, asset resolver, download validation & clean UI'
   assert.ok(matchedAsset, 'findPlatformAsset must locate an installer asset');
   assert.ok(matchedAsset.browser_download_url.startsWith('https://github.com/Sombooo/Fuin/releases/download/'));
 
-  // 8.5 Security hardening in main.js
+  // 8.5 Security hardening in main.js & main/updater.js
   assert.ok(mainJs.includes('setPermissionRequestHandler'), 'main.js must handle session permission requests');
   assert.ok(mainJs.includes('setPermissionCheckHandler'), 'main.js must deny session permission checks');
   assert.ok(mainJs.includes('will-attach-webview'), 'main.js must prevent unauthorized webview attachment');
-  assert.ok(mainJs.includes("ipcMain.handle('download-update'"), 'main.js must provide secure download-update IPC');
-  assert.ok(mainJs.includes("ipcMain.handle('install-update'"), 'main.js must provide secure install-update IPC');
-  assert.ok(mainJs.includes("finalUrl.hostname.endsWith('.githubusercontent.com')"), 'main.js must permit GitHub release assets CDN');
-  assert.ok(mainJs.includes("finalUrl.hostname.endsWith('.blob.core.windows.net')"), 'main.js must permit GitHub Azure blob backend');
+  assert.ok(updaterJs.includes("ipcMain.handle('download-update'"), 'main/updater.js must provide secure download-update IPC');
+  assert.ok(updaterJs.includes("ipcMain.handle('install-update'"), 'main/updater.js must provide secure install-update IPC');
+  assert.ok(updaterJs.includes("finalUrl.hostname.endsWith('.githubusercontent.com')"), 'main/updater.js must permit GitHub release assets CDN');
+  assert.ok(updaterJs.includes("finalUrl.hostname.endsWith('.blob.core.windows.net')"), 'main/updater.js must permit GitHub Azure blob backend');
 
   // 8.6 In-app updater click-listener single-fire & atomic .part download guard
   const updateMgrJs = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'modules', 'updateManager.js'), 'utf8');
   assert.ok(updateMgrJs.includes('if (downloadedFilePath)'), 'updateManager must guard install click inside existing listener via downloadedFilePath');
   assert.ok(!updateMgrJs.includes('dlBtn.onclick ='), 'updateManager must not layer dlBtn.onclick on top of addEventListener click');
-  assert.ok(mainJs.includes('.part') && mainJs.includes('fs.renameSync(partPath, destinationPath)'), 'main.js download-update must write to .part temp file and atomically rename');
+  assert.ok(updaterJs.includes('.part') && updaterJs.includes('fs.renameSync(partPath, destinationPath)'), 'main/updater.js download-update must write to .part temp file and atomically rename');
 });
 
 // ── 9. Recovery Key Self-Test & Backup History DOM/IPC Parity ───────────────
 test('9. Recovery Key Self-Test & Backup History DOM IDs and IPC response keys match across HTML, renderer, and main', () => {
   const indexHtml = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'index.html'), 'utf8');
   const appJs = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'app.js'), 'utf8');
-  const mainJs = fs.readFileSync(path.join(__dirname, '..', '..', 'main.js'), 'utf8');
+  const vaultStorageJs = fs.readFileSync(path.join(__dirname, '..', '..', 'main', 'vaultStorage.js'), 'utf8');
 
   // Verify Recovery Key modal DOM IDs exist in index.html and are referenced in app.js
   for (const id of ['verifyRecoveryOverlay', 'verifyRecoveryInp', 'verifyRecoveryMsg', 'btnConfirmVerifyRecovery']) {
@@ -345,14 +346,15 @@ test('9. Recovery Key Self-Test & Backup History DOM IDs and IPC response keys m
     assert.ok(appJs.includes(`'${id}'`), `app.js must reference #${id}`);
   }
 
-  // Verify main.js listVaultBackups returns both backups and snapshots arrays and file/filename properties
-  assert.ok(mainJs.includes('backups: files') && mainJs.includes('snapshots: files'), 'main.js listVaultBackups must provide backups and snapshots arrays');
+  // Verify main/vaultStorage.js listVaultBackups returns both backups and snapshots arrays and file/filename properties
+  assert.ok(vaultStorageJs.includes('backups: files') && vaultStorageJs.includes('snapshots: files'), 'main/vaultStorage.js listVaultBackups must provide backups and snapshots arrays');
   assert.ok(appJs.includes('extractSnapshotsFromResponse'), 'app.js must extract snapshots from getBackupList response');
 });
 
 // ── 10. Deep Security Hardening (SEC-01..SEC-05) Verification ───────────────
 test('10. Deep Security Audit Fixes (SEC-01..SEC-05: Backup Auth, Symlink Defense, Non-Plaintext Dismissal, Offline CSP, Lock Scrubbing)', () => {
   const mainJs = fs.readFileSync(path.join(__dirname, '..', '..', 'main.js'), 'utf8');
+  const fileKdbxJs = fs.readFileSync(path.join(__dirname, '..', '..', 'main', 'ipc', 'fileKdbxIpc.js'), 'utf8');
   const appJs = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'app.js'), 'utf8');
   const bgJs = fs.readFileSync(path.join(__dirname, '..', '..', 'browser-extension', 'background.js'), 'utf8');
   const contentJs = fs.readFileSync(path.join(__dirname, '..', '..', 'browser-extension', 'content.js'), 'utf8');
@@ -364,8 +366,8 @@ test('10. Deep Security Audit Fixes (SEC-01..SEC-05: Backup Auth, Symlink Defens
   const manualIdx = mainJs.indexOf("ipcMain.handle('create-manual-backup'");
   assert.ok(manualIdx !== -1 && mainJs.slice(manualIdx, manualIdx + 300).includes('if (!isUnlocked)'), 'create-manual-backup must enforce isUnlocked check');
   assert.ok(mainJs.slice(restoreIdx, restoreIdx + 1200).includes('fs.lstatSync(fullPath)'), 'restore-backup-snapshot must reject symlinks via lstatSync');
-  const exportIdx = mainJs.indexOf("ipcMain.handle('export-file'");
-  assert.ok(exportIdx !== -1 && mainJs.slice(exportIdx, exportIdx + 800).includes('writeAtomicSync(filePath'), 'export-file must use writeAtomicSync with 0o600 permissions');
+  const exportIdx = fileKdbxJs.indexOf("ipcMain.handle('export-file'");
+  assert.ok(exportIdx !== -1 && fileKdbxJs.slice(exportIdx, exportIdx + 800).includes('writeAtomicSync(filePath'), 'export-file must use writeAtomicSync with 0o600 permissions');
 
   // SEC-02: Extension background & content script never store plaintext passwords in dismissal maps
   assert.ok(bgJs.includes('function hashDismissedKey('), 'background.js must hash dismissed credential keys');

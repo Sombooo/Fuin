@@ -2,7 +2,7 @@
 
 /**
  * ============================================================================
- * CHALLENGER 2: VAULT DURABILITY & STORAGE STATE MACHINE ADVERSARIAL HARNESS
+ * FUIN VAULT DURABILITY & WAL STATE MACHINE TEST SUITE
  * ============================================================================
  * Focus Areas:
  * 1. writeAtomicSync: temp-file fsync, mid-write fault injection, atomic rename,
@@ -23,7 +23,7 @@ const { spawnSync } = require('child_process');
 const Module = require('module');
 
 console.log('═'.repeat(78));
-console.log('CHALLENGER 2: VAULT DURABILITY & WAL STATE MACHINE ADVERSARIAL HARNESS');
+console.log('FUIN VAULT DURABILITY & WAL STATE MACHINE TEST SUITE');
 console.log('═'.repeat(78));
 
 let passes = 0;
@@ -371,17 +371,24 @@ async function executeAllTests() {
   await runCheck('2.4 0-byte MASTER_ENC_FILE automatically restores from latest master backup', async () => {
     resetUserDataFiles();
 
-    // Save two versions of master.enc
-    await mainHandlers['save-master-enc'](null, 'MASTER_KEY_CIPHERTEXT_V1');
-    await mainHandlers['save-master-enc'](null, 'MASTER_KEY_CIPHERTEXT_V2');
+    // Save two versions of recovery pair (ensuring distinct backup mtime)
+    await mainHandlers['save-recovery-pair'](null, {
+      recovery: 'REC_V1',
+      masterEnc: 'MASTER_KEY_CIPHERTEXT_V1',
+    });
+    await new Promise(r => setTimeout(r, 15));
+    await mainHandlers['save-recovery-pair'](null, {
+      recovery: 'REC_V2',
+      masterEnc: 'MASTER_KEY_CIPHERTEXT_V2',
+    });
 
     // Truncate to 0 bytes
     fs.writeFileSync(masterFile, '');
     assert.strictEqual(fs.statSync(masterFile).size, 0);
 
     const restored = await mainHandlers['load-master-enc']();
-    assert.strictEqual(restored, 'MASTER_KEY_CIPHERTEXT_V1');
-    assert.strictEqual(fs.readFileSync(masterFile, 'utf8'), 'MASTER_KEY_CIPHERTEXT_V1');
+    assert.strictEqual(restored, 'MASTER_KEY_CIPHERTEXT_V2');
+    assert.strictEqual(fs.readFileSync(masterFile, 'utf8'), 'MASTER_KEY_CIPHERTEXT_V2');
   });
 
   await runCheck('2.5 Missing backup directory edge case: gracefully returns empty string', async () => {
@@ -640,7 +647,7 @@ async function executeAllTests() {
   // Summary & Verdict
   // ──────────────────────────────────────────────────────────────────────────
   console.log('\n' + '═'.repeat(78));
-  console.log(`CHALLENGER 2 SUMMARY: ${passes} PASSED, ${failures} FAILED`);
+  console.log(`WAL DURABILITY SUMMARY: ${passes} PASSED, ${failures} FAILED`);
   console.log('═'.repeat(78));
 
   if (failures > 0) {

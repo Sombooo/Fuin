@@ -481,10 +481,15 @@ def derive_argon2id(password: bytes, salt: bytes, memory_kib: int, iterations: i
 
 def aes256gcm_decrypt(key: bytes, iv: bytes, ciphertext: bytes, tag: bytes, aad: bytes = b"") -> bytes:
     try:
+        from cryptography.exceptions import InvalidTag
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        return AESGCM(key).decrypt(iv, ciphertext + tag, aad if aad else None)
     except ImportError:
         pass
+    else:
+        try:
+            return AESGCM(key).decrypt(iv, ciphertext + tag, aad if aad else None)
+        except InvalidTag as exc:
+            raise ValueError("AES-256-GCM authentication failed (wrong password or corrupted data)") from exc
 
     if _LIBCRYPTO is not None:
         return _aes256gcm_openssl_decrypt(key, iv, ciphertext, tag, aad)

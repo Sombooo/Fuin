@@ -78,7 +78,7 @@ Want the same offline vault on your phone? Check out **[Fuin Mobile](https://git
 - **Passkeys & SSH Agent:** Local `ES256`, `EdDSA`, and `ML-DSA` (`RFC 9964`) passkeys; guarded `Ed25519` / `ECDSA P-256` SSH agent (`~/.fuin/ssh-agent.sock` / Windows named pipe) with per-sign OS confirmation.
 - **Post-Quantum & Release Integrity:** Zero RSA; 256-bit symmetric cryptography throughout; fail-closed hybrid **Ed25519 + ML-DSA-65** (`NIST FIPS 204`) release signature verification (`services/releaseSignature.js`).
 
-Docs: [`SECURITY.md`](./SECURITY.md) · [`PRIVACY.md`](./PRIVACY.md) · [`THREAT_MODEL.md`](./THREAT_MODEL.md) · [`docs/SECURITY_MODEL.md`](./docs/SECURITY_MODEL.md) · [`docs/VAULT_FORMAT.md`](./docs/VAULT_FORMAT.md) · [`VERIFYING_RELEASES.md`](./VERIFYING_RELEASES.md)
+Docs: [`SECURITY.md`](./SECURITY.md) · [`PRIVACY.md`](./PRIVACY.md) · [`THREAT_MODEL.md`](./THREAT_MODEL.md) · [`docs/SECURITY_MODEL.md`](./docs/SECURITY_MODEL.md) · [`docs/VAULT_FORMAT.md`](./docs/VAULT_FORMAT.md) · [`VERIFYING_RELEASES.md`](./VERIFYING_RELEASES.md) · [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 
 ### Build from Source
 

@@ -163,7 +163,7 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a args <<< "$BUILDER_ARGS"
-          npm exec --no -- electron-builder -- "${args[@]}"
+          npm exec --no -- electron-builder "${args[@]}"
           shopt -s nullglob
           built=($ARTIFACT_GLOB)
           if [ "${#built[@]}" -eq 0 ]; then

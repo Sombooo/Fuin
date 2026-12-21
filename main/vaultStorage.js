@@ -499,10 +499,17 @@ function createVaultStorage({
       const targetName = `${base}${ext}`;
       const prefix = `${targetName}.`;
 
+      const compareBackupNewestFirst = (a, b) => {
+        if (b.time !== a.time) return b.time - a.time;
+        const stemA = a.name.endsWith('.bak') ? a.name.slice(0, -4) : a.name;
+        const stemB = b.name.endsWith('.bak') ? b.name.slice(0, -4) : b.name;
+        return stemB.localeCompare(stemA, undefined, { numeric: true });
+      };
+
       const existingBefore = fs.readdirSync(backupDir)
         .filter(f => f.startsWith(prefix) && f.endsWith('.bak'))
-        .map(f => ({ name: f, time: fs.statSync(path.join(backupDir, f)).mtime.getTime() }))
-        .sort((a, b) => b.time - a.time);
+        .map(f => ({ name: f, time: fs.statSync(path.join(backupDir, f)).mtimeMs }))
+        .sort(compareBackupNewestFirst);
 
       // Avoid redundant snapshots if newest backup already has identical SHA-256
       if (reason !== 'manual-snapshot' && existingBefore.length > 0) {
@@ -532,8 +539,8 @@ function createVaultStorage({
 
       const files = fs.readdirSync(backupDir)
         .filter(f => f.startsWith(prefix) && f.endsWith('.bak'))
-        .map(f => ({ name: f, time: fs.statSync(path.join(backupDir, f)).mtime.getTime() }))
-        .sort((a, b) => b.time - a.time);
+        .map(f => ({ name: f, time: fs.statSync(path.join(backupDir, f)).mtimeMs }))
+        .sort(compareBackupNewestFirst);
 
       const removedNames = new Set();
       if (files.length > MAX_BACKUP_SNAPSHOTS) {
@@ -581,7 +588,12 @@ function createVaultStorage({
         }
       })
       .filter(f => f && f.stat.isFile() && !f.stat.isSymbolicLink() && f.stat.size > 0 && f.stat.size <= 50 * 1024 * 1024)
-      .sort((a, b) => b.stat.mtime.getTime() - a.stat.mtime.getTime());
+      .sort((a, b) => {
+        if (b.stat.mtimeMs !== a.stat.mtimeMs) return b.stat.mtimeMs - a.stat.mtimeMs;
+        const stemA = a.name.endsWith('.bak') ? a.name.slice(0, -4) : a.name;
+        const stemB = b.name.endsWith('.bak') ? b.name.slice(0, -4) : b.name;
+        return stemB.localeCompare(stemA, undefined, { numeric: true });
+      });
 
     if (files.length === 0) return null;
 

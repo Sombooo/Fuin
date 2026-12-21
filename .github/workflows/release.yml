@@ -103,16 +103,22 @@ jobs:
         include:
           - os: macos-latest
             platform: macos-arm64
-            builder_args: '--mac --arm64 --publish never'
+            builder_args: '--mac --arm64 -c.npmRebuild=false --publish never'
             artifact_glob: 'dist/*.dmg'
+            argon2_asset: 'argon2-v0.31.2-napi-v3-darwin-arm64-unknown.tar.gz'
+            argon2_sha256: '94f6b2b653f640adf25525d6593a6a08492a244b6469ceafedb8c5b67b491f01'
           - os: windows-latest
             platform: windows-x64
-            builder_args: '--win --x64 --publish never'
+            builder_args: '--win --x64 -c.npmRebuild=false --publish never'
             artifact_glob: 'dist/*.exe'
+            argon2_asset: 'argon2-v0.31.2-napi-v3-win32-x64-unknown.tar.gz'
+            argon2_sha256: '823a19dbb1bce3c25dafad4aff568c8d7045b05d55dd8fc544cd937d6dae39cc'
           - os: ubuntu-latest
             platform: linux-x64
-            builder_args: '--linux --x64 --publish never'
+            builder_args: '--linux --x64 -c.npmRebuild=false --publish never'
             artifact_glob: 'dist/*.AppImage'
+            argon2_asset: 'argon2-v0.31.2-napi-v3-linux-x64-glibc.tar.gz'
+            argon2_sha256: '255e7b6b13bd373e9714f05b4b137262a4362f9e4cc2a86a162e461c611fe17c'
 
     steps:
       - name: Checkout repository
@@ -133,9 +139,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential python3 libsecret-1-dev
 
-      - name: Install NPM dependencies
+      - name: Install NPM dependencies (ignore-scripts + verified argon2 prebuild)
         shell: bash
-        run: npm ci
+        env:
+          ARGON2_ASSET: ${{ matrix.argon2_asset }}
+          ARGON2_SHA256: ${{ matrix.argon2_sha256 }}
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          mkdir -p node_modules/argon2/lib/binding/napi-v3
+          curl -fsSL "https://github.com/ranisalt/node-argon2/releases/download/v0.31.2/${ARGON2_ASSET}" -o argon2-prebuild.tar.gz
+          node -e "const fs=require('fs'),c=require('crypto');const got=c.createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex');if(got!==process.argv[2]){console.error('argon2 prebuild SHA-256 mismatch:',got,'!=',process.argv[2]);process.exit(1);}console.log('Verified argon2 prebuild SHA-256:',got);" argon2-prebuild.tar.gz "$ARGON2_SHA256"
+          tar -xzf argon2-prebuild.tar.gz --strip-components=1 -C node_modules/argon2/lib/binding/napi-v3/
+          rm -f argon2-prebuild.tar.gz
+          node -e "require('argon2'); require('sodium-native'); console.log('Native crypto bindings verified ok');"
 
       - name: Build Desktop Installer
         shell: bash

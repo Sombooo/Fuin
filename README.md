@@ -18,11 +18,8 @@ An offline-first password, passkey, SSH key, card, and 2FA manager—no accounts
 
 <br />
 
-## An Honest Note
-
-I built **Fuin** with the help of **AI coding tools**. There’s no big backstory—I simply wanted to build it, so I did. I’ve been working on it for a long time and I’m not going to stop.
-
-I’m a solo builder, not a security company. I use and test Fuin every day, **but** no software is bug-free and Fuin hasn’t had an external third-party audit yet. Also, prebuilt installers aren’t code-signed for now, so macOS/Windows may show an "unrecognized developer" warning unless you build from source. Please don’t move your entire digital life over on day one—keep your current manager while testing. If something doesn’t work as expected, I’m genuinely sorry—let me know and I’ll do my best to fix it right away.
+> [!NOTE]
+> **Fuin** is built by a solo developer with the help of **AI coding tools**. It hasn’t had an external third-party security audit yet, and prebuilt installers are currently unsigned (macOS/Windows may show an unrecognized developer warning unless built from source). Keep a backup while testing.
 
 <br />
 
@@ -51,21 +48,21 @@ I’m a solo builder, not a security company. I use and test Fuin every day, **b
 
 ---
 
-## How It Works & Features
+## How It Works
 
-- **100% Local Vault:** Your vault lives as a single encrypted file on your machine. No accounts, no subscriptions, no background sync servers.
-- **Logins, 2FA, Cards, Notes, Passkeys & SSH Keys:** Manage everyday logins, TOTP codes, payment cards, secure notes, WebAuthn passkeys, and local SSH keys (built-in SSH agent) with `#tags`, custom fields, and password history.
-- **Direct Phone Sync (LAN P2P):** Pair once with **[Fuin Mobile](https://github.com/Sombooo/FuinMobile)** (Android) via QR code, then sync edits both ways directly over your local Wi-Fi or hotspot.
-- **Browser Extensions:** Companion extensions for **[Chrome / Brave / Edge](https://chromewebstore.google.com/detail/fuin-%E2%80%94-password-autofill/fnnfdonpocachpdjkdjpgpmodjnahpbh)** and **[Firefox](https://addons.mozilla.org/en-US/firefox/addon/fuin-password-autofill/)** communicate strictly with Desktop over local native OS messaging—no external network requests, no silent background autofill ([setup guide](./browser-extension/README.md)).
-- **Health Check & Recovery:** Offline password generator, local weak/reused password audit, opt-in HaveIBeenPwned k-Anonymity check, and a local emergency recovery key.
-- **No Lock-In:** Bidirectional **KeePass (`.kdbx` 4.0)**, encrypted `.fuin` backups, imports from **Bitwarden**, **Proton Pass**, **1Password**, **LastPass**, and **Chrome CSV**, plus standalone decrypt tools (`scripts/fuin-decrypt.js` & `scripts/fuin-decrypt.py`).
-- **Comfort:** **Zen Dark** and **Warm Paper** themes, Turkish & English UI, and **Touch ID** unlock on macOS.
+- **Local Encrypted Vault:** One encrypted file on your machine for logins, 2FA (TOTP), cards, notes, passkeys, and SSH keys (built-in SSH agent). No accounts, no cloud.
+- **Direct LAN Sync:** Pair once via QR code with Fuin Mobile and sync both ways over local Wi-Fi or hotspot.
+- **Browser Extensions:** Local-only autofill for **[Chrome / Brave / Edge](https://chromewebstore.google.com/detail/fuin-%E2%80%94-password-autofill/fnnfdonpocachpdjkdjpgpmodjnahpbh)** and **[Firefox](https://addons.mozilla.org/en-US/firefox/addon/fuin-password-autofill/)** via native messaging ([setup guide](./browser-extension/README.md)).
+- **No Lock-In:** Import/export **KeePass (`.kdbx` 4.0)** and `.fuin` backups, import from Bitwarden, Proton Pass, 1Password, LastPass, or Chrome CSV, plus standalone decrypt scripts (`scripts/fuin-decrypt.js` & `.py`).
+- **Essentials:** Password generator, health audit (opt-in HIBP k-Anonymity), emergency recovery key, Touch ID on macOS, Zen Dark / Warm Paper themes, and EN/TR UI.
 
 ---
 
-## Fuin Mobile (Android)
+## Fuin Mobile
 
-Want the same offline vault on your phone? Check out **[Fuin Mobile](https://github.com/Sombooo/FuinMobile)** — the native Flutter Android companion app with native Autofill, 2FA QR scanning, and direct local Wi-Fi sync with Desktop.
+There is also a native Android companion app (**Fuin Mobile**) with direct local Wi-Fi sync.
+
+[![Fuin Mobile on GitHub](https://img.shields.io/badge/Fuin_Mobile-Android_App-5a9a6e?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Sombooo/FuinMobile)
 
 ---
 

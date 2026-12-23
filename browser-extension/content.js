@@ -677,7 +677,11 @@
         }
         if (entry && entry.shadow) {
           handleFillClick(pwField, entry.icon || pwField, entry.shadow);
+        } else {
+          _pendingDirectFillEntryId = null;
         }
+      } else {
+        _pendingDirectFillEntryId = null;
       }
     }
   });

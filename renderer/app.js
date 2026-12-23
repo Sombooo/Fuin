@@ -607,11 +607,14 @@ window.addEventListener('keydown', reportUserActivity, { passive: true });
 function normalizeDomain(str) {
   if (!str) return '';
   let s = String(str).trim().toLowerCase();
-  if (!s) return '';
+  if (!s || s.startsWith('androidapp://')) return '';
   if (!/^https?:\/\//.test(s)) s = 'https://' + s;
   try { return new URL(s).hostname.replace(/^www\./, '').replace(/\.+$/, ''); }
   catch {
-    const raw = String(str).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
+    const stripped = String(str).trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '');
+    const authorityPart = stripped.split(/[/?#]/)[0];
+    const atIdx = authorityPart.lastIndexOf('@');
+    const raw = (atIdx >= 0 ? authorityPart.slice(atIdx + 1) : authorityPart).replace(/^www\./, '');
     if (raw.startsWith('[')) {
       const endBracket = raw.indexOf(']');
       return (endBracket !== -1 ? raw.slice(0, endBracket + 1) : raw).replace(/\.+$/, '');

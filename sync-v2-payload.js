@@ -20,6 +20,33 @@ if (cbor.Encoder && cbor.Encoder.prototype && !cbor.Encoder.prototype._node26Pat
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
+
+const HAS_NATIVE_ZSTD =
+    typeof zlib.zstdCompressSync === 'function' &&
+    typeof zlib.zstdDecompressSync === 'function' &&
+    zlib.constants &&
+    typeof zlib.constants.ZSTD_c_compressionLevel === 'number';
+
+async function compressZstd(buf, level = ZSTD_LEVEL) {
+    if (HAS_NATIVE_ZSTD) {
+        return Buffer.from(
+            zlib.zstdCompressSync(buf, {
+                params: { [zlib.constants.ZSTD_c_compressionLevel]: level }
+            })
+        );
+    }
+    const zstd = await import('zstdify');
+    return Buffer.from(zstd.compress(buf, { level }));
+}
+
+async function decompressZstd(buf) {
+    if (HAS_NATIVE_ZSTD) {
+        return Buffer.from(zlib.zstdDecompressSync(buf));
+    }
+    const zstd = await import('zstdify');
+    return Buffer.from(zstd.decompress(buf));
+}
 
 // ── ATOMIC WRITE HELPER (ADV-08) ─────────────────────────────────────────────
 function writeAtomicSync(targetPath, data, options = {}) {
@@ -152,7 +179,6 @@ function computeSnapshotHash(entries) {
 const ZSTD_LEVEL = 3; // Zorunlu Phase 2 Constraint
 
 async function buildSyncPayload(entries, sessionId, genManager, vaultSchemaVersion = 1) {
-    const zstd = await import('zstdify');
     if (!Buffer.isBuffer(sessionId) || sessionId.length !== 8) {
         throw new Error('SYNC_V2: sessionId must be exactly 8 raw bytes.');
     }
@@ -183,11 +209,17 @@ async function buildSyncPayload(entries, sessionId, genManager, vaultSchemaVersi
     // Canonical CBOR(payload)
     const payloadCbor = cbor.encodeOne(payloadObj, CBOR_CANONICAL_OPTS);
     
-    // ZSTD level 3 (Constraint) - zstdify expects options object { level: 3 }
-    const compressed = Buffer.from(zstd.compress(payloadCbor, { level: ZSTD_LEVEL }));
+    // ZSTD level 3 (Constraint) — prefer Node built-in reference C libzstd over zstdify
+    const compressed = await compressZstd(payloadCbor, ZSTD_LEVEL);
     
-    // Self-Consistency Check
-    const decompressed = Buffer.from(zstd.decompress(compressed));
+    // Self-Consistency Check (byte-exact roundtrip before CBOR decode)
+    const decompressed = await decompressZstd(compressed);
+    if (!decompressed.equals(payloadCbor)) {
+        entriesCbor.fill(0);
+        payloadCbor.fill(0);
+        decompressed.fill(0);
+        throw new Error('SYNC_V2_INTERNAL: Zstd roundtrip byte mismatch.');
+    }
     const parsed = cbor.decodeFirstSync(decompressed);
     
     const parsedEntriesCbor = cbor.encodeOne(parsed.entries, CBOR_CANONICAL_OPTS);
@@ -210,15 +242,23 @@ async function buildSyncPayload(entries, sessionId, genManager, vaultSchemaVersi
 }
 
 async function parseSyncPayload(compressedBytes) {
-    const zstd = await import('zstdify');
-    const decompressed = Buffer.from(zstd.decompress(compressedBytes));
+    const decompressed = await decompressZstd(compressedBytes);
     const parsed = cbor.decodeFirstSync(decompressed);
     
     const entriesCbor = cbor.encodeOne(parsed.entries, CBOR_CANONICAL_OPTS);
     const verifyHash = crypto.createHash('sha256').update(entriesCbor).digest();
     
     if (!verifyHash.equals(parsed.snapshot_hash)) {
+        decompressed.fill(0);
         throw new Error('SYNC_V2_INTEGRITY: snapshot_hash mismatch in parsed payload.');
+    }
+
+    // Detach Buffer views backed by decompressed before zeroing the scratch buffer
+    if (Buffer.isBuffer(parsed.session_id) || parsed.session_id instanceof Uint8Array) {
+        parsed.session_id = Buffer.from(parsed.session_id);
+    }
+    if (Buffer.isBuffer(parsed.snapshot_hash) || parsed.snapshot_hash instanceof Uint8Array) {
+        parsed.snapshot_hash = Buffer.from(parsed.snapshot_hash);
     }
     
     decompressed.fill(0);

@@ -203,6 +203,28 @@ async function main() {
       assert.ok(true, 'encryptData/decryptData are untouched and verified in test_sync_roundtrip.js');
   });
 
+  // Q. High-iteration Zstd roundtrip & buffer-detachment regression (250 random payloads)
+  await test('Q. High-iteration Zstd roundtrip & buffer-detachment regression (250 random payloads)', async () => {
+      const zlib = require('zlib');
+      const hasNativeZstd = typeof zlib.zstdDecompressSync === 'function';
+      for (let i = 0; i < 250; i++) {
+          const sid = crypto.randomBytes(8);
+          const { compressedBytes, snapshotHash, generation } = await buildSyncPayload(entries, sid, genManager);
+          if (hasNativeZstd) {
+              const rawCbor = zlib.zstdDecompressSync(compressedBytes);
+              assert.ok(Buffer.isBuffer(rawCbor) && rawCbor.length > 0, `Native libzstd failed at iteration ${i}`);
+          }
+          const parsed = await parseSyncPayload(compressedBytes);
+          assert.strictEqual(parsed.protocol_version, 2, `protocol_version mismatch at iter ${i}`);
+          assert.strictEqual(parsed.payload_version, 1, `payload_version mismatch at iter ${i}`);
+          assert.strictEqual(parsed.vault_schema_version, 1, `vault_schema_version mismatch at iter ${i}`);
+          assert.strictEqual(parsed.generation, generation, `generation mismatch at iter ${i}`);
+          assert.ok(Buffer.from(parsed.session_id).equals(sid), `session_id corrupted/zeroed at iter ${i}`);
+          assert.ok(Buffer.from(parsed.snapshot_hash).equals(snapshotHash), `snapshot_hash corrupted/zeroed at iter ${i}`);
+          assert.ok(Buffer.from(parsed.snapshot_hash).some(b => b !== 0), `snapshot_hash was zeroed at iter ${i}`);
+      }
+  });
+
   console.log('\n═══════════════════════════════════════════════════════════════');
   console.log(`SONUÇ: ${passed} BAŞARILI, ${failed} BAŞARISIZ`);
   console.log('═══════════════════════════════════════════════════════════════\n');

@@ -624,6 +624,56 @@ check('4.3 Mobile throttling gate: blocks attempts before lock expiry, permits a
 });
 
 // ============================================================================
+// SECTION 5: Production Desktop normalizeDomain & Stale Direct-Fill Reset
+// ============================================================================
+console.log('\n--- SECTION 5: Production Desktop Domain Parity & Direct-Fill Reset ---');
+
+const prodDomainStart = appJsContent.indexOf('function normalizeDomain(str)');
+const prodDomainEnd = appJsContent.indexOf('let pendingExtReveal = null;');
+assert.ok(prodDomainStart !== -1 && prodDomainEnd > prodDomainStart, 'Could not locate production domain helpers in renderer/app.js');
+
+const prodDomainSandbox = { URL: global.URL, Set: global.Set };
+vm.createContext(prodDomainSandbox);
+vm.runInContext(appJsContent.slice(prodDomainStart, prodDomainEnd), prodDomainSandbox);
+
+check('5.1 Production normalizeDomain returns empty string for androidapp:// URIs and never matches web domains', () => {
+  assert.strictEqual(prodDomainSandbox.normalizeDomain('androidapp://com.instagram.android'), '');
+  assert.strictEqual(prodDomainSandbox.normalizeDomain('ANDROIDAPP://com.github.android'), '');
+  const igAndroidEntry = { type: 'login', url: 'androidapp://com.instagram.android', site: 'Instagram' };
+  assert.strictEqual(prodDomainSandbox.domainMatches(igAndroidEntry, 'github.com'), false);
+  assert.strictEqual(prodDomainSandbox.domainMatches(igAndroidEntry, 'androidapp'), false);
+  assert.strictEqual(prodDomainSandbox.domainMatches(igAndroidEntry, 'instagram.com'), false);
+  const igWebEntry = { type: 'login', url: 'https://instagram.com', site: 'Instagram' };
+  assert.strictEqual(prodDomainSandbox.domainMatches(igWebEntry, 'github.com'), false);
+});
+
+check('5.2 Production normalizeDomain strips user:pass@ userinfo even in malformed URL catch fallback', () => {
+  const realUrl = prodDomainSandbox.URL;
+  prodDomainSandbox.URL = function () { throw new Error('forced fallback'); };
+  try {
+    assert.strictEqual(
+      prodDomainSandbox.normalizeDomain('https://instagram.com:443@evil.com/login'),
+      'evil.com'
+    );
+    assert.strictEqual(
+      prodDomainSandbox.normalizeDomain('https://github.com@phish.example.org?next=/login'),
+      'phish.example.org'
+    );
+  } finally {
+    prodDomainSandbox.URL = realUrl;
+  }
+});
+
+check('5.3 content.js clears _pendingDirectFillEntryId when no fillable field is found on fuin-trigger-fill', () => {
+  const contentJs = fs.readFileSync(path.join(DESKTOP_ROOT, 'browser-extension', 'content.js'), 'utf8');
+  const listenerMatch = contentJs.match(/if\s*\(msg\.type === 'fuin-trigger-fill'\)[\s\S]*?\n\s{4}\}\n\s{2}\}\);/);
+  assert.ok(listenerMatch, 'Could not locate fuin-trigger-fill listener in content.js');
+  const block = listenerMatch[0];
+  const nullResets = (block.match(/_pendingDirectFillEntryId\s*=\s*null;/g) || []).length;
+  assert.ok(nullResets >= 2, `Expected at least 2 _pendingDirectFillEntryId = null resets in fuin-trigger-fill, found ${nullResets}`);
+});
+
+// ============================================================================
 // SUMMARY & VERDICT
 // ============================================================================
 console.log('\n═'.repeat(78));

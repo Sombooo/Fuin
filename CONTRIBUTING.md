@@ -9,7 +9,7 @@ Thank you for helping keep Fuin safe, simple, and dependable. Contributions of b
 
 ## Architectural Invariants
 
-Every pull request must preserve Fuin's core guarantees (see [`AGENTS.md`](./AGENTS.md)):
+Every pull request must preserve Fuin's core guarantees:
 
 - **Zero cloud & zero telemetry:** Fuin is 100% offline-first. No analytics, tracking, central servers, or background cloud sync.
 - **Cryptography:** Use authenticated **AES-256-GCM**, **XChaCha20-Poly1305**, and memory-hard **Argon2id**. Do not introduce plain SHA-256/MD5 password hashing or unauthenticated modes.

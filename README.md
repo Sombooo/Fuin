@@ -26,11 +26,11 @@ An offline-first password, passkey, SSH key, card, and 2FA manager—no accounts
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/screenshots/desktop-lock-dark.png" alt="Fuin Lock Screen (Zen Dark)" />
-      <sub><b>Lock Screen (Zen Dark)</b></sub>
+      <img src="assets/screenshots/desktop-lock-dark.png" alt="Fuin Lock Screen (Warm Dark)" />
+      <sub><b>Lock Screen (Warm Dark)</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/screenshots/desktop-vault-dark.png" alt="Fuin Vault (Zen Dark)" />
+      <img src="assets/screenshots/desktop-vault-dark.png" alt="Fuin Vault (Warm Dark)" />
       <sub><b>Vault — Logins, Cards &amp; Secure Notes</b></sub>
     </td>
   </tr>
@@ -54,7 +54,7 @@ An offline-first password, passkey, SSH key, card, and 2FA manager—no accounts
 - **Direct LAN Sync:** Pair once via QR code with Fuin Mobile and sync both ways over local Wi-Fi or hotspot.
 - **Browser Extensions:** Local-only autofill for **[Chrome / Brave / Edge](https://chromewebstore.google.com/detail/fuin-%E2%80%94-password-autofill/fnnfdonpocachpdjkdjpgpmodjnahpbh)** and **[Firefox](https://addons.mozilla.org/en-US/firefox/addon/fuin-password-autofill/)** via native messaging ([setup guide](./browser-extension/README.md)).
 - **No Lock-In:** Import/export **KeePass (`.kdbx` 4.0)** and `.fuin` backups, import from Bitwarden, Proton Pass, 1Password, LastPass, or Chrome CSV, plus standalone decrypt scripts (`scripts/fuin-decrypt.js` & `.py`).
-- **Essentials:** Password generator, health audit (opt-in HIBP k-Anonymity), emergency recovery key, Touch ID on macOS, Zen Dark / Warm Paper themes, and EN/TR UI.
+- **Essentials:** Password generator, health audit (opt-in HIBP k-Anonymity), emergency recovery key, Touch ID on macOS, Warm Dark / Warm Paper themes, and EN/TR UI.
 
 ---
 

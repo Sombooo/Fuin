@@ -32,7 +32,8 @@
     "glob": "15.0.3",
     "rimraf": "6.1.4",
     "semver": "7.8.6",
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "plist": "5.2.2"
   },
   "dependencies": {
     "argon2": "0.31.2",

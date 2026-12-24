@@ -9,11 +9,54 @@
 
   const CHANGELOG_ENTRIES = [
     {
+      version: '1.0.0-beta.17',
+      tag: 'v1.0.0-beta.17',
+      date: 'Aralık 2026',
+      dateEn: 'December 2026',
+      isCurrent: true,
+      title: 'SLSA/SBOM Yayın Hattı, Electron Fuses, Native Zstd Sync V2 & Otomatik Doldurma Sertleştirmesi',
+      titleEn: 'SLSA/SBOM Release Pipeline, Electron Fuses, Native Zstd Sync V2 & Autofill Hardening',
+      summary: 'Electron Fuses ve modüler main/ mimarisiyle çalışma zamanı izolasyonu güçlendirildi; Sync V2 native libzstd sıkıştırmasına geçirildi, alan adı doğrulama ve tarayıcı eklentisi (v1.0.6) sertleştirildi, ayrıca SLSA Build Provenance, CycloneDX/SPDX SBOM, OpenSSF Scorecard ve bağımsız Python doğrulayıcı devreye alındı.',
+      summaryEn: 'Hardens runtime isolation with Electron Fuses and modular main/ IPC architecture, switches Sync V2 to native libzstd compression, strengthens domain normalization and browser extension autofill (v1.0.6), and ships automated SLSA Build Provenance, CycloneDX/SPDX SBOMs, OpenSSF Scorecard, and a standalone Python KAT verifier.',
+      highlights: [
+        {
+          badge: 'security',
+          badgeText: 'TEDARİK ZİNCİRİ & FUSES',
+          badgeTextEn: 'SUPPLY CHAIN & FUSES',
+          icon: 'shield-check',
+          title: 'Electron Fuses, Modüler main/ & SLSA/SBOM Yayın Hattı',
+          titleEn: 'Electron Fuses, Modular main/ & SLSA/SBOM Release Pipeline',
+          desc: 'Electron Fuses (build/afterPack.js) ve modüler main/ + main/ipc/* ayrımı devreye alındı; plist 5.2.2 sabitlemesiyle GHSA-rwwr-mcmf-whxp giderildi, SLSA Build Provenance, CycloneDX 1.5 / SPDX 2.3 SBOM, OpenSSF Scorecard ve bağımsız scripts/fuin-decrypt.py RFC/NIST doğrulayıcısı eklendi.',
+          descEn: 'Enables Electron Fuses (build/afterPack.js) and modular main/ + main/ipc/* separation, pins plist to 5.2.2 to resolve GHSA-rwwr-mcmf-whxp, and adds SLSA Build Provenance, CycloneDX 1.5 / SPDX 2.3 SBOMs, OpenSSF Scorecard, and a standalone scripts/fuin-decrypt.py RFC/NIST verifier.'
+        },
+        {
+          badge: 'sync',
+          badgeText: 'SYNC V2 & DEPOLAMA',
+          badgeTextEn: 'SYNC V2 & STORAGE',
+          icon: 'refresh',
+          title: 'Native libzstd Sync V2 & Deterministik Yedek Sıralaması',
+          titleEn: 'Native libzstd Sync V2 & Deterministic Backup Ordering',
+          desc: 'Sync V2 sıkıştırma/açma hattı saf-JS zstdify yerine yerel zlib native libzstd kullanımına geçirildi ve bellek sıfırlaması öncesi ayrık buffer kopyalaması eklendi; kasa yedek sıralaması deterministik hale getirildi.',
+          descEn: 'Switches Sync V2 compression/decompression from pure-JS zstdify to native zlib libzstd with detached buffer cloning before zeroization, and makes vault backup ordering deterministic.'
+        },
+        {
+          badge: 'extension',
+          badgeText: 'EKLENTİ v1.0.6 & DOKÜMANLAR',
+          badgeTextEn: 'EXTENSION v1.0.6 & DOCS',
+          icon: 'puzzle',
+          title: 'Alan Adı İzolasyonu, Eklenti v1.0.6 & Sadeleştirilmiş Dokümanlar',
+          titleEn: 'Domain Isolation, Extension v1.0.6 & Simplified Docs',
+          desc: 'Masaüstü normalizeDomain ayrıştırıcısı androidapp:// şemalarını reddedip user:pass@ ön eklerini temizler; tarayıcı eklentisi (v1.0.6) form alanı bulunamadığında bekleyen doğrudan doldurma kimliğini sıfırlar; README.md, CONTRIBUTING.md ve Warm Dark / Warm Paper dokümantasyonu sadeleştirildi.',
+          descEn: 'Hardens desktop normalizeDomain to reject androidapp:// schemes and strip user:pass@ prefixes, updates the browser extension (v1.0.6) to clear stale direct-fill IDs when no fillable field exists, and streamlines README.md, CONTRIBUTING.md, and Warm Dark / Warm Paper docs.'
+        }
+      ]
+    },
+    {
       version: '1.0.0-beta.16',
       tag: 'v1.0.0-beta.16',
       date: 'Aralık 2026',
       dateEn: 'December 2026',
-      isCurrent: true,
+      isCurrent: false,
       title: 'Güvenlik Sertleştirmesi, Touch ID & Pano Düzeltmeleri ve Kurumsal Test Mimarisi',
       titleEn: 'Security Hardening, Touch ID & Clipboard Fixes, and Enterprise Test Architecture',
       summary: 'Touch ID Keychain algılama dayanıklılığı, Kurtarma Anahtarı yapıştırma ve ana şifre onaylı kopyalama akışı düzeltildi; Türkçe büyük harf yerelleştirmesi ve Kilitle butonu ikon aralığı iyileştirildi, ayrıca 40 suite alan bazlı test, parser fuzzing ve iki kademeli güvenlik CI devreye alındı.',

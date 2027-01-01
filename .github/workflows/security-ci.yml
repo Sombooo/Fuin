@@ -55,5 +55,8 @@ jobs:
       - name: Run Domain Security & Cryptographic Test Suites
         run: npm test
 
+      - name: Run Property-Based & Deterministic Parser Fuzzing Gate
+        run: npm run test:fuzz
+
       - name: Production Dependency Audit (High / Critical)
         run: npm audit --omit=dev --audit-level=high

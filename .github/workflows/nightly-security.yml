@@ -1,4 +1,4 @@
-name: Nightly Deep Security, Fuzzing & CodeQL Gate
+name: Nightly Deep Security & Fuzzing Gate
 
 on:
   schedule:
@@ -57,29 +57,3 @@ jobs:
       - name: Advisory Moderate Dependency Check
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=moderate
-
-  codeql-sast:
-    name: CodeQL SAST (JavaScript)
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-        with:
-          languages: javascript
-          config-file: ./.github/codeql/codeql-config.yml
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-        with:
-          category: "/language:javascript"

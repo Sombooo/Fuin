@@ -656,6 +656,18 @@
     } else if (parsed && typeof parsed === 'object' && parsed.vaults && typeof parsed.vaults === 'object' && !Array.isArray(parsed.vaults) && !parsed.entries) {
       format = 'proton';
       result = importProtonJSON(parsed, options);
+    } else if (
+      parsed && typeof parsed === 'object' &&
+      Array.isArray(parsed.accounts) &&
+      parsed.accounts.some(function (acc) { return acc && typeof acc === 'object' && Array.isArray(acc.vaults); })
+    ) {
+      format = '1password-1pux';
+      if (typeof require === 'function') {
+        var onePuxMod = require('./onePuxImporter');
+        result = onePuxMod.parseOnePuxExportData(parsed, options);
+      } else {
+        throw new Error('1Password .1pux dosyaları için lütfen ".1pux Seç" butonunu kullanın.');
+      }
     } else {
       format = 'fuin';
       result = importFuinJSON(parsed, options);

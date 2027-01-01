@@ -81,9 +81,9 @@ report('2.1.5 RFC1918 rejects 8.8.8.8 (Public DNS)', isRFC1918OrLoopback('8.8.8.
 report('2.1.6 RFC1918 rejects 1.1.1.1 (Cloudflare)', isRFC1918OrLoopback('1.1.1.1') === false);
 report('2.1.7 RFC1918 rejects malformed/attacker IP "192.168.1.1.evil.com"', isRFC1918OrLoopback('192.168.1.1.evil.com') === false);
 
-// 2.2 Maximum request body limit against OOM DOS
-const hasBodyLimit = syncLanContent.includes('totalBytes > 5 * 1024 * 1024') && syncLanContent.includes('req.destroy()');
-report('2.2 LAN Sync HTTP server strictly enforces 5MB request body cap with immediate socket destruction', hasBodyLimit);
+// 2.2 Maximum request body limit against OOM DOS (18 MB to accommodate 8 MB encrypted attachments)
+const hasBodyLimit = syncLanContent.includes('totalBytes > 18 * 1024 * 1024') && syncLanContent.includes('req.destroy()');
+report('2.2 LAN Sync HTTP server strictly enforces 18MB request body cap with immediate socket destruction', hasBodyLimit);
 
 // 2.3 Ephemeral lifetime limit
 const hasEphemeralTimeout = syncLanContent.includes('EPHEMERAL_TIMEOUT_MS') || syncLanContent.includes('timeoutMs');

@@ -142,6 +142,29 @@ function getNativeHostJsPath(app) {
     : path.join(__dirname, '..', 'native-host', 'host.js');
 }
 
+function getNativeHostBinaryPath(app) {
+  const binName = process.platform === 'win32' ? 'fuin-native-host.exe' : 'fuin-native-host';
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'native-host', 'bin', binName)
+    : path.join(__dirname, '..', 'native-host', 'bin', binName);
+}
+
+function isUsableNativeHostBinary(binPath) {
+  if (!binPath || typeof binPath !== 'string') return false;
+  try {
+    const st = fs.lstatSync(binPath);
+    if (st.isSymbolicLink() || !st.isFile() || st.size === 0) return false;
+    if (process.platform !== 'win32') {
+      if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return false;
+      if ((st.mode & 0o022) !== 0) return false; // reject group/world-writable binary
+      return (st.mode & 0o111) !== 0;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function validateWrapperExecPath(rawPath, label) {
   if (typeof rawPath !== 'string' || !rawPath.trim()) {
     throw new Error(`Invalid ${label}: empty path`);
@@ -171,6 +194,10 @@ function formatNativeHostWrapperScript(electronPath, hostJs, platform = process.
 }
 
 function ensureNativeHostWrapper(app) {
+  const binPath = getNativeHostBinaryPath(app);
+  if (isUsableNativeHostBinary(binPath)) {
+    return binPath;
+  }
   const hostJs = getNativeHostJsPath(app);
   const wrapperDir = app.getPath('userData');
   const electronPath = process.execPath;
@@ -734,6 +761,8 @@ module.exports = {
   getExtTokenPath,
   getExtSocketPath,
   getNativeHostJsPath,
+  getNativeHostBinaryPath,
+  isUsableNativeHostBinary,
   ensureNativeHostWrapper,
   writeNativeHostManifest,
   registerWindowsRegistryKey,

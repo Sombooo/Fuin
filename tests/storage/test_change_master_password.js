@@ -141,11 +141,21 @@ function createElement(id, tag = 'div') {
     },
     focus() { el.focused = true; },
     select() {},
-    setAttribute(k, v) { attrs.set(k, String(v)); },
-    getAttribute(k) { return attrs.get(k) || null; },
-    removeAttribute(k) { attrs.delete(k); },
-    appendChild() {},
-    replaceChildren() {},
+    setAttribute(k, v) {
+      attrs.set(String(k), String(v));
+      if (String(k).startsWith('data-')) el.dataset[String(k).slice(5)] = String(v);
+    },
+    getAttribute(k) { return attrs.get(String(k)) || null; },
+    removeAttribute(k) { attrs.delete(String(k)); },
+    children: [],
+    appendChild(child) { if (child) el.children.push(child); return child; },
+    removeChild(child) {
+      const i = el.children.indexOf(child);
+      if (i >= 0) el.children.splice(i, 1);
+      return child;
+    },
+    replaceChildren(...nodes) { el.children = nodes.filter(Boolean); },
+    get firstChild() { return el.children[0] || null; },
     querySelector: () => null,
     querySelectorAll: () => [],
   };
@@ -265,6 +275,7 @@ function createSandbox(opts = {}) {
     addEventListener: () => {},
     createElement: (tag) => createElement(`dyn-${Math.random()}`, tag),
     createElementNS: (_ns, tag) => createElement(`svg-${Math.random()}`, tag),
+    createTextNode: (txt) => ({ nodeType: 3, textContent: String(txt) }),
   };
 
   const windowObj = {
@@ -671,11 +682,20 @@ test('1.4 app.js registers Change Master Password listeners and scrubs state in 
     ]);
 
     await sb.context.renderList();
-    const html = sb.elements.get('pwList').innerHTML;
-    assert.ok(html.includes('&lt;BUTTON DATA-ACTION=&quot;PERM-DEL-PW&quot;'), 'Malicious cardBrand must be HTML-escaped');
-    assert.ok(!html.includes('<BUTTON DATA-ACTION='), 'Unescaped <BUTTON DATA-ACTION> must NEVER appear in pwList');
-    assert.ok(html.includes('login-nosite'), 'Entry with missing site must render without throwing TypeError');
-    assert.ok(html.includes('>42<'), 'Non-string site must be coerced safely to string');
+    const pwListEl = sb.elements.get('pwList');
+    const collect = (node, acc = []) => {
+      if (!node || typeof node !== 'object') return acc;
+      acc.push(node);
+      if (Array.isArray(node.children)) node.children.forEach(c => collect(c, acc));
+      return acc;
+    };
+    const nodes = collect(pwListEl);
+    const allTexts = nodes.map(n => n.textContent || '').join(' | ');
+    const cardHijackBtn = nodes.find(n => n.tagName === 'BUTTON' && n.dataset && n.dataset.val === 'e1');
+    assert.strictEqual(cardHijackBtn, undefined, 'Malicious cardBrand must NEVER create a BUTTON DOM element');
+    assert.ok(allTexts.includes('<button data-action="perm-del-pw" data-val="e1">HIJACK</button>'.toUpperCase()), 'Malicious cardBrand must be stored safely as textContent');
+    assert.ok(nodes.some(n => n.dataset && n.dataset.id === 'login-nosite'), 'Entry with missing site must render without throwing TypeError');
+    assert.ok(nodes.some(n => n.className === 'pw-icon' && n.textContent === '42'), 'Non-string site must be coerced safely to string');
   });
 
   await testAsync('3.2 CRYPTO-05: handleForgot() clears recovery/newPw DOM inputs, clears stale Touch ID key, and calls setUnlockState(false)', async () => {

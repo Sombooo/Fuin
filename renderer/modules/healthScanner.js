@@ -54,9 +54,19 @@
     return { weak, medium, strong, totpCount };
   }
 
+  // Normalized proportional health score (exact 1:1 parity with Mobile VaultHealthAnalyzer)
+  function calculateVaultHealthScore({ totalLogins = 0, weakCount = 0, reusedCount = 0, httpCount = 0 } = {}) {
+    if (totalLogins <= 0) return 100;
+    const penalty = weakCount * 25 + reusedCount * 15 + httpCount * 10;
+    const maxDenominator = totalLogins * 40;
+    const raw = Math.round(100 - (penalty / maxDenominator) * 100);
+    return Math.max(0, Math.min(100, raw));
+  }
+
   window.FuinHealthScanner = {
     checkPwned,
     calculateHealthSummary,
+    calculateVaultHealthScore,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

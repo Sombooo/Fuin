@@ -7,6 +7,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const { classifyTouchIdError } = require('../touchIdHelper');
 
 function createSshPasskeyIpc({
   ipcMain,
@@ -75,6 +76,7 @@ function createSshPasskeyIpc({
         if (!cfg.requireApproval) return true;
         const safeTitle = sanitizePromptText(title || 'SSH Key', 80);
         const safeFp = sanitizePromptText(fingerprint || '', 80);
+        let touchIdLockoutNote = '';
         if (
           process.platform === 'darwin' &&
           systemPreferences &&
@@ -84,21 +86,33 @@ function createSshPasskeyIpc({
           try {
             await systemPreferences.promptTouchID(`SSH imza onayı: ${safeTitle} (${safeFp})`);
             return true;
-          } catch {
-            return false;
+          } catch (err) {
+            const classified = classifyTouchIdError(err);
+            if (!classified.shouldFallbackToDialog) {
+              return false;
+            }
+            const isEn = getCurrentLang() === 'en';
+            if (classified.isLockout) {
+              touchIdLockoutNote = isEn
+                ? '\n\nTouch ID is locked out (Code -8). Unlock your Mac with your system password to reset it.'
+                : '\n\nTouch ID kilitlendi (Code -8). Sıfırlamak için Mac parolanızla ekran kilidini açın.';
+            }
           }
         }
         const mainWindow = getMainWindow();
         if (!mainWindow || mainWindow.isDestroyed()) return false;
+        const isEn = getCurrentLang() === 'en';
         const res = await dialog.showMessageBox(mainWindow, {
           type: 'question',
-          buttons: ['Reddet', 'İmzala'],
-          defaultId: 1,
+          buttons: isEn ? ['Reject', 'Sign'] : ['Reddet', 'İmzala'],
+          defaultId: 0,
           cancelId: 0,
           noLink: true,
           title: 'Fuin SSH Agent',
-          message: `"${safeTitle}" SSH anahtarı ile imza isteği`,
-          detail: `Parmak izi: ${safeFp}`,
+          message: isEn
+            ? `Signature request for SSH key "${safeTitle}"`
+            : `"${safeTitle}" SSH anahtarı ile imza isteği`,
+          detail: `${isEn ? 'Fingerprint' : 'Parmak izi'}: ${safeFp}${touchIdLockoutNote}`,
         });
         return res.response === 1;
       },
@@ -220,12 +234,21 @@ function createSshPasskeyIpc({
       ? `${isEn ? 'Origin' : 'Kaynak'}: ${safeOrigin}\n\n${fallbackNote}`
       : fallbackNote;
 
+    let touchIdLockoutNote = '';
     if (isTouchIdPromptAvailable()) {
       try {
         await systemPreferences.promptTouchID(actionText);
         return true;
-      } catch {
-        return false;
+      } catch (err) {
+        const classified = classifyTouchIdError(err);
+        if (!classified.shouldFallbackToDialog) {
+          return false;
+        }
+        if (classified.isLockout) {
+          touchIdLockoutNote = isEn
+            ? '\n\nTouch ID is locked out (Code -8). Unlock your Mac with your system password to reset it.'
+            : '\n\nTouch ID kilitlendi (Code -8). Sıfırlamak için Mac parolanızla ekran kilidini açın.';
+        }
       }
     }
     const mainWindow = getMainWindow();
@@ -235,12 +258,12 @@ function createSshPasskeyIpc({
       buttons: isEn
         ? ['Hand off to Browser', mode === 'create' ? 'Create Passkey' : 'Sign In']
         : ['Tarayıcıya Devret', mode === 'create' ? 'Passkey Oluştur' : 'Giriş Yap'],
-      defaultId: 1,
+      defaultId: 0,
       cancelId: 0,
       noLink: true,
       title: 'Fuin Passkey',
       message: actionText,
-      detail: originDetail,
+      detail: `${originDetail}${touchIdLockoutNote}`,
     });
     return res.response === 1;
   }

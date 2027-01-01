@@ -28,14 +28,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential python3 libsecret-1-dev
 
-      - name: Install NPM dependencies (ignore-scripts + verified argon2 prebuild)
+      - name: Build Standalone Rust Native Messaging Host
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.0 --profile minimal --no-self-update
+          rustup override set 1.85.0
+          rustc --version
+          node scripts/build-native-host.js
+
+      - name: Install NPM dependencies (ignore-scripts)
         run: |
           npm ci --ignore-scripts
-          mkdir -p node_modules/argon2/lib/binding/napi-v3
-          curl -fsSL https://github.com/ranisalt/node-argon2/releases/download/v0.31.2/argon2-v0.31.2-napi-v3-linux-x64-glibc.tar.gz -o /tmp/argon2-linux.tar.gz
-          echo "255e7b6b13bd373e9714f05b4b137262a4362f9e4cc2a86a162e461c611fe17c  /tmp/argon2-linux.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/argon2-linux.tar.gz --strip-components=1 -C node_modules/argon2/lib/binding/napi-v3/
-          rm -f /tmp/argon2-linux.tar.gz
+          node -e "require('argon2'); require('sodium-native'); console.log('Native crypto bindings verified ok');"
 
       - name: Build Deterministic Browser Extension Archives
         run: node scripts/build-extension-zips.js

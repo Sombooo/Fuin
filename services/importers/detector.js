@@ -197,6 +197,10 @@
               return { format: 'proton', type: 'json', confidence: 'high', isEncrypted: false };
             }
           }
+          // 1Password .1pux raw export.data JSON
+          if (Array.isArray(parsed.accounts) && parsed.accounts.some(function (acc) { return acc && typeof acc === 'object' && Array.isArray(acc.vaults); })) {
+            return { format: '1password-1pux', type: 'json', confidence: 'high', isEncrypted: false };
+          }
           // Fuin native full vault JSON
           if (parsed.type === 'fuin/vault' || (parsed.entries && Array.isArray(parsed.entries))) {
             return { format: 'fuin', type: 'json', confidence: 'high', isEncrypted: false };
@@ -247,8 +251,29 @@
       return { format: 'lastpass', type: 'csv', confidence: 'high' };
     }
 
-    // 1Password CSV: Title,URL,Username,Password,Notes,OTPAuth OR title,website,username,password,notes,one-time password
-    if (has('otpauth') || has('one-time password') || (has('title') && has('website')) || (has('title') && has('username') && (has('notes') || has('url')))) {
+    // Apple Passwords / Safari / iCloud Keychain CSV:
+    // Title,URL,Username,Password,Notes,OTPAuth (or localized TR: Başlık,URL,Kullanıcı Adı,Parola,Notlar,OTPAuth)
+    // Distinguished from 1Password CSV by absence of 1Password-specific columns.
+    var has1pExtra = hasAny(['website', 'one-time password', 'favorite', 'archived', 'tags', 'vault', 'type', 'category']);
+    if (
+      !has1pExtra &&
+      hasAny(['title', 'başlık', 'baslik']) &&
+      has('url') &&
+      hasAny(['username', 'kullanıcı adı', 'kullanici adi']) &&
+      hasAny(['password', 'parola', 'şifre', 'sifre']) &&
+      (hasAny(['notes', 'note', 'notlar', 'not']) || has('otpauth'))
+    ) {
+      return { format: 'apple', type: 'csv', confidence: 'high' };
+    }
+
+    // 1Password CSV: Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes OR title,website,username,password,notes,one-time password
+    if (
+      has('one-time password') ||
+      (has('title') && has('website')) ||
+      (has('title') && has('url') && has('username') && has('password') && hasAny(['favorite', 'archived', 'tags', 'vault', 'type', 'category'])) ||
+      has('otpauth') ||
+      (has('title') && has('username') && (has('notes') || has('url')))
+    ) {
       return { format: '1password', type: 'csv', confidence: 'high' };
     }
 

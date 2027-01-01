@@ -29,6 +29,13 @@ node install-host.js --chrome-id=YOUR_COPIED_EXTENSION_ID
 
 *(Note: Official store installs use Fuin Desktop's built-in bridge IDs automatically; restart your browser once if native messaging was just installed).*
 
+### Building Store ZIP Archives
+From the repository root, generate deterministic store-ready archives (`fuin-extension-chrome.zip`, `fuin-extension-firefox.zip`, and `fuin-extension.zip`):
+
+```bash
+node scripts/build-extension-zips.js
+```
+
 ---
 
 ## 🔒 How It Works Underneath

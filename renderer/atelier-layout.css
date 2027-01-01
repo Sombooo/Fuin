@@ -37,7 +37,7 @@ body.layout-atelier #app :is(button, a, summary, [tabindex]:not([tabindex="-1"])
 /* ── PANE 1: WARM PAPER SIDEBAR ── */
 body.layout-atelier .sidebar {
   width: 240px;
-  padding: 12px;
+  padding: 12px 6px 12px 12px;
   gap: 12px;
   background: var(--paper);
   border-right: 1px solid var(--b);
@@ -47,7 +47,8 @@ body.layout-atelier .sidebar-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0;
+  scrollbar-gutter: stable;
+  padding: 0 6px 0 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -190,7 +191,7 @@ body.layout-atelier .tag-pill.active {
 }
 
 body.layout-atelier .sidebar-bottom {
-  padding: 12px 0 0;
+  padding: 12px 6px 0 0;
   gap: 8px;
 }
 
@@ -339,16 +340,35 @@ body.layout-atelier .list-sub-controls {
 }
 
 body.layout-atelier .sort-select {
+  appearance: none;
+  -webkit-appearance: none;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 28px 0 12px;
   border-radius: 6px;
   border: 1px solid var(--b);
-  background: var(--paper);
+  background-color: var(--paper);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23645b53' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
   color: var(--text);
   font-family: var(--sans);
   font-size: 11.5px;
   white-space: nowrap;
   cursor: pointer;
+  transition: border-color .12s ease;
+}
+
+body.layout-atelier .sort-select:hover {
+  border-color: var(--b-subtle);
+}
+
+[data-theme="dark"] body.layout-atelier .sort-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a69d92' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
+
+body.layout-atelier .sort-select option {
+  background: var(--paper);
+  color: var(--text);
 }
 
 body.layout-atelier .btn-empty-trash {

@@ -102,7 +102,7 @@ async function encryptVaultPacket(vaultObj, password, memoryCost, timeCost) {
     );
   });
 
-  await testAsync('1.2 Argon2id cross-engine parity (argon2@0.31.2 vs Node crypto.argon2Sync) for Desktop 128 MiB & Mobile 64 MiB', async () => {
+  await testAsync('1.2 Argon2id cross-engine parity (argon2@0.45.3 vs Node crypto.argon2Sync) for Desktop 128 MiB & Mobile 64 MiB', async () => {
     if (typeof crypto.argon2Sync !== 'function') {
       return;
     }

@@ -107,7 +107,8 @@ function loadMainWithElectronMock(tmpDir, openedPaths = [], testPubKeys = null) 
         },
         ipcMain: {
           handle: (ch, fn) => {
-            mainHandlers[ch] = fn;
+            const trustedEv = { senderFrame: { url: require('url').pathToFileURL(path.join(__dirname, '..', '..', 'renderer', 'index.html')).href } };
+            mainHandlers[ch] = (ev, ...args) => fn(ev == null ? trustedEv : ev, ...args);
           },
           on: () => {}
         },
@@ -336,7 +337,10 @@ function loadMainWithElectronMock(tmpDir, openedPaths = [], testPubKeys = null) 
     const signedMock = loadMainWithElectronMock(tmpDir, openedPaths, testPubKeys);
     const signedDownloadUpdate = signedMock.mainHandlers['download-update'];
     const signedInstallUpdate = signedMock.mainHandlers['install-update'];
-    const mockEvent = { sender: { send: () => {} } };
+    const mockEvent = {
+      sender: { send: () => {} },
+      senderFrame: { url: require('url').pathToFileURL(path.join(__dirname, '..', '..', 'renderer', 'index.html')).href },
+    };
     const updatesDir = path.join(tmpDir, 'updates');
     const defaultChecksumUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/SHA256SUMS.txt';
     const defaultChecksumSigUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0-beta.12/SHA256SUMS.txt.sig';

@@ -19,6 +19,8 @@ const zlib = require('zlib');
 const argon2 = require('argon2');
 const sodium = require('sodium-native');
 const secureMemory = require('../secureMemory');
+const { parseKeyfileBuffer } = require('./keyfileService');
+const attachmentService = require('../attachmentService');
 
 const KDBX_SIG1 = 0x9aa2d903;
 const KDBX_SIG2 = 0xb54bfb67;
@@ -335,15 +337,49 @@ class InnerRandomStream {
 // KDBX 4.0 specification mandates SHA-256(SHA-256(password)) strictly as the
 // composite-key pre-hash fed into Argon2id/Argon2d in deriveTransformedKey();
 // it is never used as a standalone password hash.
-function computeCompositeKey(password) {
-  const pwBuf = Buffer.from(password, 'utf8');
+function resolveKeyFileBytes(options) {
+  if (!options) return null;
+  if (options.keyFileBuffer) {
+    return parseKeyfileBuffer(options.keyFileBuffer).keyBytes;
+  }
+  if (options.keyFileBytes) {
+    if ((!Buffer.isBuffer(options.keyFileBytes) && !(options.keyFileBytes instanceof Uint8Array)) || options.keyFileBytes.length !== 32) {
+      throw new Error('keyFileBytes must be exactly 32 bytes');
+    }
+    return Buffer.from(options.keyFileBytes);
+  }
+  return null;
+}
+
+function computeCompositeKey(password, keyFileBytes = null) {
+  const hasPassword = typeof password === 'string' && password.length > 0;
+  const hasKeyFile = (Buffer.isBuffer(keyFileBytes) || keyFileBytes instanceof Uint8Array) && keyFileBytes.length === 32;
+  if (!hasPassword && !hasKeyFile) {
+    throw new Error('KDBX composite key requires a password, a 32-byte keyfile, or both');
+  }
+
+  const parts = [];
+  let pwBuf = null;
   let pwHash = null;
+  let concatBuf = null;
   try {
-    pwHash = sha256(pwBuf);
-    return sha256(pwHash);
+    if (hasPassword) {
+      pwBuf = Buffer.from(password, 'utf8');
+      pwHash = sha256(pwBuf);
+      parts.push(pwHash);
+    }
+    if (hasKeyFile) {
+      parts.push(Buffer.isBuffer(keyFileBytes) ? keyFileBytes : Buffer.from(keyFileBytes));
+    }
+    if (parts.length === 1) {
+      return sha256(parts[0]);
+    }
+    concatBuf = Buffer.concat(parts);
+    return sha256(concatBuf);
   } finally {
     secureZero(pwBuf);
     secureZero(pwHash);
+    secureZero(concatBuf);
   }
 }
 
@@ -989,6 +1025,35 @@ function parseKdbxEntryNode(entryNode, categoryName, options) {
   return loginEntry;
 }
 
+function parseEntryBinaries(entryNode, innerBinaries, stats = null) {
+  if (!Array.isArray(innerBinaries) || innerBinaries.length === 0) return [];
+  const out = [];
+  const seenRefs = new Set();
+  for (const child of entryNode.children) {
+    if (child.tag !== 'Binary') continue;
+    if (out.length >= attachmentService.MAX_ATTACHMENTS_PER_ENTRY) break;
+    const keyName = childText(child, 'Key') || 'attachment.bin';
+    const valNode = childNode(child, 'Value');
+    if (!valNode) continue;
+    const refAttr = valNode.attrs && valNode.attrs.Ref;
+    if (refAttr === undefined || refAttr === null || !/^\d+$/.test(String(refAttr).trim())) continue;
+    const refIdx = Number(refAttr);
+    if (!Number.isInteger(refIdx) || refIdx < 0 || refIdx >= innerBinaries.length) continue;
+    if (seenRefs.has(refIdx)) continue;
+    const binBuf = innerBinaries[refIdx];
+    if (!binBuf || binBuf.length === 0 || binBuf.length > attachmentService.MAX_ATTACHMENT_BYTES) continue;
+    if (stats && (stats.importedAttachmentBytes + binBuf.length > attachmentService.MAX_VAULT_ATTACHMENT_BYTES)) {
+      continue;
+    }
+    try {
+      out.push(attachmentService.buildAttachmentFromBuffer(keyName, binBuf));
+      seenRefs.add(refIdx);
+      if (stats) stats.importedAttachmentBytes += binBuf.length;
+    } catch {}
+  }
+  return out;
+}
+
 function collectEntriesFromGroup(groupNode, pathParts, recycleBinHex, outEntries, stats, options) {
   const groupUuidHex = kdbxUuidToHex(childText(groupNode, 'UUID'));
   if (recycleBinHex && groupUuidHex && groupUuidHex === recycleBinHex) {
@@ -1004,6 +1069,10 @@ function collectEntriesFromGroup(groupNode, pathParts, recycleBinHex, outEntries
   for (const child of groupNode.children) {
     if (child.tag === 'Entry') {
       const entry = parseKdbxEntryNode(child, category, options);
+      const parsedAtts = parseEntryBinaries(child, options.innerBinaries, stats);
+      if (parsedAtts.length > 0) {
+        entry.attachments = parsedAtts;
+      }
       const hasData = Boolean(
         entry.title ||
           entry.username ||
@@ -1014,7 +1083,8 @@ function collectEntriesFromGroup(groupNode, pathParts, recycleBinHex, outEntries
           entry.secureNote ||
           entry.sshPublicKey ||
           entry.sshPrivateKey ||
-          entry.passkeyCredentialId
+          entry.passkeyCredentialId ||
+          parsedAtts.length > 0
       );
       if (hasData) {
         outEntries.push(entry);
@@ -1051,7 +1121,7 @@ function renderXmlStringField(key, value, protect, innerStream) {
   return `      <String><Key>${escapeXml(key)}</Key><Value>${escapeXml(safeVal)}</Value></String>\n`;
 }
 
-function renderEntryXml(entry, innerStream, includeHistory = true) {
+function renderEntryXml(entry, innerStream, includeHistory = true, binaryCollector = null) {
   const type = entry.type || 'login';
   const title = entry.title || entry.site || '';
   const notes = entry.notes != null ? entry.notes : (entry.note || '');
@@ -1167,6 +1237,16 @@ function renderEntryXml(entry, innerStream, includeHistory = true) {
     }
   }
 
+  if (binaryCollector && Array.isArray(entry.attachments) && entry.attachments.length > 0) {
+    for (const att of entry.attachments.slice(0, attachmentService.MAX_ATTACHMENTS_PER_ENTRY)) {
+      const ref = binaryCollector.register(att);
+      if (ref !== null) {
+        const safeKey = attachmentService.sanitizeAttachmentName(att.name);
+        xml += `      <Binary><Key>${escapeXml(safeKey)}</Key><Value Ref="${ref}" /></Binary>\n`;
+      }
+    }
+  }
+
   if (type !== 'card' && type !== 'note' && type !== 'ssh_key' && type !== 'passkey') {
     if (includeHistory && Array.isArray(entry.history) && entry.history.length > 0) {
       xml += '      <History>\n';
@@ -1192,7 +1272,45 @@ function renderEntryXml(entry, innerStream, includeHistory = true) {
   return xml;
 }
 
-function buildKdbxXml(entries, innerStream) {
+function createBinaryCollector() {
+  const buffers = [];
+  const hashToIdx = new Map();
+  let totalBytes = 0;
+  return {
+    buffers,
+    register(att) {
+      if (!att || typeof att.data !== 'string') return null;
+      const decodedLen = attachmentService.decodedBase64ByteLength(att.data);
+      if (decodedLen <= 0 || decodedLen > attachmentService.MAX_ATTACHMENT_BYTES) return null;
+      const cleanB64 = att.data.replace(/\s+/g, '');
+      const raw = Buffer.from(cleanB64, 'base64');
+      if (raw.length === 0 || raw.length > attachmentService.MAX_ATTACHMENT_BYTES) {
+        secureZero(raw);
+        return null;
+      }
+      const sha = attachmentService.computeSha256Hex(raw);
+      if (hashToIdx.has(sha)) {
+        secureZero(raw);
+        return hashToIdx.get(sha);
+      }
+      if (totalBytes + raw.length > attachmentService.MAX_VAULT_ATTACHMENT_BYTES) {
+        secureZero(raw);
+        return null;
+      }
+      const idx = buffers.length;
+      buffers.push(raw);
+      hashToIdx.set(sha, idx);
+      totalBytes += raw.length;
+      return idx;
+    },
+    zeroAll() {
+      for (const b of buffers) secureZero(b);
+      buffers.length = 0;
+    },
+  };
+}
+
+function buildKdbxXml(entries, innerStream, binaryCollector = null) {
   const grouped = new Map();
   const rootEntries = [];
 
@@ -1241,7 +1359,7 @@ function buildKdbxXml(entries, innerStream) {
   }
   if (byDefaultCat.has('')) {
     for (const e of byDefaultCat.get('')) {
-      xml += renderEntryXml(e, innerStream, true);
+      xml += renderEntryXml(e, innerStream, true, binaryCollector);
     }
     byDefaultCat.delete('');
   }
@@ -1250,7 +1368,7 @@ function buildKdbxXml(entries, innerStream) {
     xml += `        <UUID>${uuidBytesToKdbxBase64(generateUuidBytes())}</UUID>\n`;
     xml += `        <Name>${escapeXml(catName)}</Name>\n`;
     for (const e of list) {
-      xml += renderEntryXml(e, innerStream, true);
+      xml += renderEntryXml(e, innerStream, true, binaryCollector);
     }
     xml += '      </Group>\n';
   }
@@ -1260,7 +1378,7 @@ function buildKdbxXml(entries, innerStream) {
     xml += `        <UUID>${uuidBytesToKdbxBase64(generateUuidBytes())}</UUID>\n`;
     xml += `        <Name>${escapeXml(catName)}</Name>\n`;
     for (const e of list) {
-      xml += renderEntryXml(e, innerStream, true);
+      xml += renderEntryXml(e, innerStream, true, binaryCollector);
     }
     xml += '      </Group>\n';
   }
@@ -1287,7 +1405,12 @@ async function importKdbxBuffer(buf, password, options = {}) {
   if (buf.length > MAX_KDBX_BYTES) {
     throw new Error('KDBX file exceeds 50 MB size limit');
   }
-  if (typeof password !== 'string' || password.length === 0 || password.length > 1024) {
+  const hasPassword = typeof password === 'string' && password.length > 0;
+  const hasKeyFileInput = Boolean(options.keyFileBuffer || options.keyFileBytes);
+  if (typeof password === 'string' && password.length > 1024) {
+    throw new Error('Invalid password');
+  }
+  if (!hasPassword && !hasKeyFileInput) {
     throw new Error('Invalid password');
   }
 
@@ -1366,9 +1489,11 @@ async function importKdbxBuffer(buf, password, options = {}) {
   let decryptedPayload = null;
   let plainData = null;
   let streamKey = null;
+  let parsedKeyFileBytes = null;
 
   try {
-    compositeKey = computeCompositeKey(password);
+    parsedKeyFileBytes = resolveKeyFileBytes(options);
+    compositeKey = computeCompositeKey(hasPassword ? password : '', parsedKeyFileBytes);
     transformedKey = await deriveTransformedKey(compositeKey, kdfParams);
     keys = deriveMasterAndHmacKeys(masterSeed, transformedKey);
 
@@ -1455,6 +1580,8 @@ async function importKdbxBuffer(buf, password, options = {}) {
     // Parse Inner Header
     let innerOff = 0;
     let streamId = INNER_STREAM_ID.NONE;
+    const innerBinaries = [];
+    let totalInnerBinaryBytes = 0;
 
     while (true) {
       if (innerOff + 5 > plainData.length) {
@@ -1476,6 +1603,19 @@ async function importKdbxBuffer(buf, password, options = {}) {
         streamId = data.readUInt32LE(0);
       } else if (type === INNER_FIELD.STREAM_KEY) {
         streamKey = Buffer.from(data);
+      } else if (type === INNER_FIELD.BINARY) {
+        if (size > 1) {
+          const binLen = size - 1;
+          if (binLen <= attachmentService.MAX_ATTACHMENT_BYTES &&
+              totalInnerBinaryBytes + binLen <= attachmentService.MAX_VAULT_ATTACHMENT_BYTES) {
+            innerBinaries.push(Buffer.from(data.subarray(1)));
+            totalInnerBinaryBytes += binLen;
+          } else {
+            innerBinaries.push(null); // Preserve Ref index alignment
+          }
+        } else {
+          innerBinaries.push(null);
+        }
       }
     }
 
@@ -1495,9 +1635,15 @@ async function importKdbxBuffer(buf, password, options = {}) {
     const topGroup = childNode(rootNode, 'Group');
 
     const entries = [];
-    const stats = { skippedCount: 0 };
-    if (topGroup) {
-      collectEntriesFromGroup(topGroup, [], recycleBinHex, entries, stats, options);
+    const stats = { skippedCount: 0, importedAttachmentBytes: 0 };
+    try {
+      if (topGroup) {
+        collectEntriesFromGroup(topGroup, [], recycleBinHex, entries, stats, { ...options, innerBinaries });
+      }
+    } finally {
+      for (const b of innerBinaries) {
+        if (b) secureZero(b);
+      }
     }
 
     return {
@@ -1508,6 +1654,7 @@ async function importKdbxBuffer(buf, password, options = {}) {
       skippedCount: stats.skippedCount,
     };
   } finally {
+    secureZero(parsedKeyFileBytes);
     secureZero(compositeKey);
     secureZero(transformedKey);
     secureZero(decryptedPayload);
@@ -1533,7 +1680,12 @@ async function exportKdbxBuffer(entries, password, options = {}) {
   if (!Array.isArray(entries)) {
     throw new Error('Entries must be an array');
   }
-  if (typeof password !== 'string' || password.length === 0 || password.length > 1024) {
+  const hasPassword = typeof password === 'string' && password.length > 0;
+  const hasKeyFileInput = Boolean(options.keyFileBuffer || options.keyFileBytes);
+  if (typeof password === 'string' && password.length > 1024) {
+    throw new Error('Invalid password for KDBX export');
+  }
+  if (!hasPassword && !hasKeyFileInput) {
     throw new Error('Invalid password for KDBX export');
   }
 
@@ -1594,9 +1746,11 @@ async function exportKdbxBuffer(entries, password, options = {}) {
   let xmlBuf = null;
   let rawPayload = null;
   let compressedPayload = null;
+  let parsedKeyFileBytes = null;
 
   try {
-    compositeKey = computeCompositeKey(password);
+    parsedKeyFileBytes = resolveKeyFileBytes(options);
+    compositeKey = computeCompositeKey(hasPassword ? password : '', parsedKeyFileBytes);
     transformedKey = await deriveTransformedKey(compositeKey, kdfParamsObj);
     keys = deriveMasterAndHmacKeys(masterSeed, transformedKey);
 
@@ -1604,14 +1758,26 @@ async function exportKdbxBuffer(entries, password, options = {}) {
     const headerHmac = hmacSha256(keys.headerHmacKey, outerHeaderBytes);
 
     innerStream = new InnerRandomStream(INNER_STREAM_ID.CHACHA20, innerStreamKey);
-    const xmlStr = buildKdbxXml(entries, innerStream);
-    xmlBuf = Buffer.from(xmlStr, 'utf8');
+    const binaryCollector = createBinaryCollector();
+    let innerHeader;
+    try {
+      const xmlStr = buildKdbxXml(entries, innerStream, binaryCollector);
+      xmlBuf = Buffer.from(xmlStr, 'utf8');
 
-    const innerHeader = Buffer.concat([
-      makeOuterTlv(INNER_FIELD.STREAM_ID, u32le(INNER_STREAM_ID.CHACHA20)),
-      makeOuterTlv(INNER_FIELD.STREAM_KEY, innerStreamKey),
-      makeOuterTlv(INNER_FIELD.END, Buffer.alloc(0)),
-    ]);
+      const innerParts = [
+        makeOuterTlv(INNER_FIELD.STREAM_ID, u32le(INNER_STREAM_ID.CHACHA20)),
+        makeOuterTlv(INNER_FIELD.STREAM_KEY, innerStreamKey),
+      ];
+      for (const binBuf of binaryCollector.buffers) {
+        const flagged = Buffer.concat([Buffer.from([0x01]), binBuf]);
+        innerParts.push(makeOuterTlv(INNER_FIELD.BINARY, flagged));
+        secureZero(flagged);
+      }
+      innerParts.push(makeOuterTlv(INNER_FIELD.END, Buffer.alloc(0)));
+      innerHeader = Buffer.concat(innerParts);
+    } finally {
+      binaryCollector.zeroAll();
+    }
 
     rawPayload = Buffer.concat([innerHeader, xmlBuf]);
     compressedPayload = zlib.gzipSync(rawPayload);
@@ -1654,6 +1820,7 @@ async function exportKdbxBuffer(entries, password, options = {}) {
     return Buffer.concat([outerHeaderBytes, headerSha, headerHmac, ...blocks]);
   } finally {
     secureZero(innerStreamKey);
+    secureZero(parsedKeyFileBytes);
     secureZero(compositeKey);
     secureZero(transformedKey);
     secureZero(xmlBuf);

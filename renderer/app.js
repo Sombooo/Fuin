@@ -2,16 +2,33 @@
 
 const api = window.kekkai;
 let master = '', entries = [], editId = null, curView = 'all', totpIv = null;
+let isVaultUnlocked = false;
+let _pendingCalibratedKdf = null;
+
+function hasMainVaultSession() {
+  return Boolean(
+    api &&
+    typeof api.vaultSessionSave === 'function' &&
+    typeof api.vaultVerifyMaster === 'function' &&
+    typeof api.vaultSessionCreate === 'function' &&
+    typeof api.vaultChangeMasterPw === 'function'
+  );
+}
+
+function isSessionUnlocked() {
+  return Boolean(isVaultUnlocked || master);
+}
 
 let sessionKey = null;
 const _pwScoreCache = new WeakMap();
 let _latestHealthMetrics = null;
-const RAM_SECRET_FIELDS = ['password', 'totp', 'cardNumber', 'cardCvv', 'cardPin', 'secureNote', 'sshPrivateKey', 'passkeyPrivateKey'];
+const _sm = (typeof window !== 'undefined' && window.FuinSessionMemory) ? window.FuinSessionMemory : null;
+const RAM_SECRET_FIELDS = _sm ? _sm.RAM_SECRET_FIELDS : ['password', 'totp', 'cardNumber', 'cardCvv', 'cardPin', 'secureNote', 'sshPrivateKey', 'passkeyPrivateKey'];
 
 async function memEncrypt(text) {
+  if (_sm) return _sm.memEncrypt(text, sessionKey);
   if (text === null || text === undefined || text === '') return null;
   if (typeof text === 'object') {
-    // Recover valid session-encrypted object instead of coercing to "[object Object]"
     if (Array.isArray(text.iv) && Array.isArray(text.data)) {
       const recovered = await memDecrypt(text);
       if (!recovered) return null;
@@ -27,6 +44,7 @@ async function memEncrypt(text) {
   return { iv: Array.from(iv), data: Array.from(new Uint8Array(cipher)) };
 }
 async function memDecrypt(encObj) {
+  if (_sm) return _sm.memDecrypt(encObj, sessionKey);
   if (!encObj) return '';
   if (typeof encObj === 'string') return encObj;
   try {
@@ -40,10 +58,11 @@ async function memDecrypt(encObj) {
 }
 
 function scrubLegacySecret(field, val) {
-  return field !== 'password' && val === '[object Object]' ? '' : val;
+  return _sm ? _sm.scrubLegacySecret(field, val) : (field !== 'password' && val === '[object Object]' ? '' : val);
 }
 
 async function transformHistorySecrets(history, fn, fallbackEmpty) {
+  if (_sm) return _sm.transformHistorySecrets(history, fn, fallbackEmpty);
   if (!Array.isArray(history)) return [];
   return Promise.all(history.map(async h => {
     if (!h || typeof h !== 'object') return h;
@@ -56,11 +75,15 @@ async function transformHistorySecrets(history, fn, fallbackEmpty) {
         out[field] = await fn(fallbackEmpty);
       }
     }
+    if (Array.isArray(h.attachments)) {
+      out.attachments = await transformAttachmentsSecrets(h.attachments, fn);
+    }
     return out;
   }));
 }
 
 function normalizeTags(raw) {
+  if (_sm) return _sm.normalizeTags(raw);
   let list = [];
   if (Array.isArray(raw)) {
     list = raw;
@@ -83,6 +106,7 @@ function normalizeTags(raw) {
 }
 
 function normalizeCustomFields(raw) {
+  if (_sm) return _sm.normalizeCustomFields(raw);
   if (!Array.isArray(raw)) return [];
   const out = [];
   for (const f of raw) {
@@ -99,6 +123,7 @@ function normalizeCustomFields(raw) {
 }
 
 async function transformCustomFieldsSecrets(fields, fn) {
+  if (_sm) return _sm.transformCustomFieldsSecrets(fields, fn, sessionKey);
   const clean = normalizeCustomFields(fields);
   return Promise.all(clean.map(async (f) => {
     if (!f.hidden) {
@@ -109,6 +134,254 @@ async function transformCustomFieldsSecrets(fields, fn) {
     const converted = await fn(raw);
     return { label: f.label, value: converted, hidden: true };
   }));
+}
+
+const ATT_PAPERCLIP_PATHS = [
+  ['path', { d: 'M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5a2.5 2.5 0 0 1 5 0v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5a2.5 2.5 0 0 0 5 0V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z' }],
+];
+
+function _domEl(tag, attrs, children) {
+  const el = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'className') el.className = v;
+      else if (k === 'textContent') el.textContent = v;
+      else if (k === 'style' && typeof v === 'string') el.style.cssText = v;
+      else if (k === 'dataset' && typeof v === 'object') {
+        for (const [dk, dv] of Object.entries(v)) {
+          if (dv !== undefined && dv !== null) el.setAttribute(`data-${dk}`, String(dv));
+        }
+      } else if (/^on/i.test(k)) {
+        continue;
+      } else el.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  if (Array.isArray(children)) {
+    for (const child of children) {
+      if (child === undefined || child === null || child === false) continue;
+      if (typeof child === 'string' || typeof child === 'number') {
+        el.appendChild(document.createTextNode(String(child)));
+      } else {
+        el.appendChild(child);
+      }
+    }
+  }
+  return el;
+}
+
+function _svgIcon(width, height, shapes, opts) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const o = opts || {};
+  const svg = document.createElementNS ? document.createElementNS(NS, 'svg') : document.createElement('svg');
+  svg.setAttribute('width', String(width));
+  svg.setAttribute('height', String(height));
+  svg.setAttribute('viewBox', o.viewBox || '0 0 24 24');
+  svg.setAttribute('fill', o.fill || 'none');
+  svg.setAttribute('stroke', o.stroke || 'currentColor');
+  svg.setAttribute('stroke-width', String(o.strokeWidth || 2));
+  svg.setAttribute('stroke-linecap', o.strokeLinecap || 'round');
+  svg.setAttribute('stroke-linejoin', o.strokeLinejoin || 'round');
+  if (o.ariaHidden !== false) svg.setAttribute('aria-hidden', 'true');
+  if (o.style) svg.style.cssText = o.style;
+  for (const [tag, attrs] of shapes) {
+    const node = document.createElementNS ? document.createElementNS(NS, tag) : document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      node.setAttribute(k, String(v));
+    }
+    svg.appendChild(node);
+  }
+  return svg;
+}
+
+function _replaceChildrenSafe(el, nodes) {
+  if (!el) return;
+  if (typeof el.replaceChildren === 'function') {
+    el.replaceChildren(...nodes.filter(Boolean));
+    return;
+  }
+  while (el.firstChild) el.removeChild(el.firstChild);
+  for (const n of nodes) {
+    if (n) el.appendChild(n);
+  }
+}
+
+function _makeActionSvg(kind) {
+  if (kind === 'card') return _svgIcon(15, 15, [['rect', { x: 1, y: 4, width: 22, height: 16, rx: 2, ry: 2 }], ['line', { x1: 1, y1: 10, x2: 23, y2: 10 }]]);
+  if (kind === 'note') return _svgIcon(15, 15, [['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }], ['polyline', { points: '14 2 14 8 20 8' }], ['line', { x1: 16, y1: 13, x2: 8, y2: 13 }], ['line', { x1: 16, y1: 17, x2: 8, y2: 17 }]]);
+  if (kind === 'ssh') return _svgIcon(15, 15, [['polyline', { points: '4 17 10 11 4 5' }], ['line', { x1: 12, y1: 19, x2: 20, y2: 19 }]]);
+  if (kind === 'passkey') return _svgIcon(15, 15, [['circle', { cx: 10, cy: 8, r: 4 }], ['path', { d: 'M4 20c0-3.3 2.7-6 6-6' }], ['path', { d: 'M16 14l4 4' }], ['path', { d: 'M20 14l-4 4' }]]);
+  if (kind === 'eye') return _svgIcon(12, 12, [['path', { d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }], ['circle', { cx: 12, cy: 12, r: 3 }]]);
+  if (kind === 'eye13') return _svgIcon(13, 13, [['path', { d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }], ['circle', { cx: 12, cy: 12, r: 3 }]]);
+  if (kind === 'copy') return _svgIcon(12, 12, [['rect', { x: 9, y: 9, width: 13, height: 13, rx: 2, ry: 2 }], ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }]]);
+  if (kind === 'copy13') return _svgIcon(13, 13, [['rect', { x: 9, y: 9, width: 13, height: 13, rx: 2, ry: 2 }], ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }]]);
+  if (kind === 'shield') return _svgIcon(12, 12, [['path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }]]);
+  if (kind === 'shield10') return _svgIcon(10, 10, [['path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }]], { strokeWidth: 2.5 });
+  if (kind === 'shield11') return _svgIcon(11, 11, [['path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }]], { strokeWidth: 2.5 });
+  if (kind === 'edit') return _svgIcon(12, 12, [['path', { d: 'M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7' }], ['path', { d: 'M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z' }]]);
+  if (kind === 'trash') return _svgIcon(12, 12, [['polyline', { points: '3 6 5 6 21 6' }], ['path', { d: 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' }]]);
+  if (kind === 'restore') return _svgIcon(12, 12, [['polyline', { points: '1 4 1 10 7 10' }], ['path', { d: 'M3.51 15a9 9 0 1 0 2.13-9.36L1 10' }]]);
+  if (kind === 'x') return _svgIcon(12, 12, [['line', { x1: 18, y1: 6, x2: 6, y2: 18 }], ['line', { x1: 6, y1: 6, x2: 18, y2: 18 }]]);
+  if (kind === 'clock') return _svgIcon(12, 12, [['circle', { cx: 12, cy: 12, r: 10 }], ['polyline', { points: '12 6 12 12 16 14' }]]);
+  if (kind === 'starFill') return _svgIcon(12, 12, [['polygon', { points: '12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2' }]], { fill: 'currentColor', strokeWidth: 1.5 });
+  if (kind === 'star') return _svgIcon(13, 13, [['polygon', { points: '12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2' }]]);
+  if (kind === 'paperclip') return _svgIcon(12, 12, ATT_PAPERCLIP_PATHS, { fill: 'currentColor', stroke: 'none', style: 'margin-right:4px;flex-shrink:0;' });
+  return _domEl('span');
+}
+
+const ATT_MAX_PER_ENTRY = 5;
+const ATT_MAX_VAULT_BYTES = 8 * 1024 * 1024;
+let modalAttachments = [];
+
+function formatAttachmentSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function transformAttachmentsSecrets(list, fn) {
+  if (_sm) return _sm.transformAttachmentsSecrets(list, fn, ATT_MAX_PER_ENTRY);
+  if (!Array.isArray(list) || list.length === 0) return [];
+  const out = [];
+  for (const att of list.slice(0, ATT_MAX_PER_ENTRY)) {
+    if (!att || typeof att !== 'object') continue;
+    const rawData = att.data;
+    if (!rawData) continue;
+    const converted = await fn(rawData);
+    if (!converted) continue;
+    out.push({
+      id: typeof att.id === 'string' && att.id.trim() ? att.id : crypto.randomUUID(),
+      name: typeof att.name === 'string' && att.name.trim() ? att.name.trim().slice(0, 128) : 'attachment.bin',
+      mime: typeof att.mime === 'string' && att.mime.trim() ? att.mime.trim().slice(0, 80) : 'application/octet-stream',
+      size: Number.isFinite(Number(att.size)) ? Math.max(0, Math.floor(Number(att.size))) : 0,
+      sha256: typeof att.sha256 === 'string' ? att.sha256 : '',
+      addedAt: Number.isFinite(Number(att.addedAt)) ? Math.floor(Number(att.addedAt)) : 0,
+      data: converted,
+    });
+  }
+  return out;
+}
+
+function computeVaultAttachmentBytes(excludeId = null) {
+  let total = 0;
+  for (const e of entries) {
+    if (!e || e.isDeleted) continue;
+    if (excludeId && e.id === excludeId) continue;
+    if (!Array.isArray(e.attachments)) continue;
+    for (const att of e.attachments) {
+      if (att && Number.isFinite(Number(att.size)) && Number(att.size) > 0) {
+        total += Math.floor(Number(att.size));
+      }
+    }
+  }
+  return total;
+}
+
+function renderModalAttachments() {
+  const listEl = document.getElementById('attachmentsList');
+  const quotaEl = document.getElementById('attQuotaLabel');
+  const addBtn = document.getElementById('btnAddAttachment');
+  const otherBytes = computeVaultAttachmentBytes(editId);
+  const modalBytes = modalAttachments.reduce((s, a) => s + (Number(a.size) || 0), 0);
+  const totalBytes = otherBytes + modalBytes;
+  if (quotaEl) {
+    quotaEl.textContent = t('attQuotaLabel', { used: formatAttachmentSize(totalBytes) });
+  }
+  if (addBtn) {
+    addBtn.disabled = modalAttachments.length >= ATT_MAX_PER_ENTRY || totalBytes >= ATT_MAX_VAULT_BYTES;
+  }
+  if (!listEl) return;
+  listEl.innerHTML = '';
+  modalAttachments.forEach((att, idx) => {
+    const row = document.createElement('div');
+    row.className = 'cf-row';
+    row.style.alignItems = 'center';
+
+    const nameEl = document.createElement('span');
+    nameEl.style.flex = '1';
+    nameEl.style.minWidth = '0';
+    nameEl.style.overflow = 'hidden';
+    nameEl.style.textOverflow = 'ellipsis';
+    nameEl.style.whiteSpace = 'nowrap';
+    nameEl.style.fontSize = '12px';
+    nameEl.style.color = 'var(--text)';
+    nameEl.textContent = att.name || 'attachment.bin';
+    nameEl.title = att.name || 'attachment.bin';
+
+    const sizeEl = document.createElement('span');
+    sizeEl.style.fontSize = '10.5px';
+    sizeEl.style.fontFamily = 'var(--mono)';
+    sizeEl.style.color = 'var(--mu)';
+    sizeEl.textContent = formatAttachmentSize(att.size);
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn-io';
+    saveBtn.style.fontSize = '10.5px';
+    saveBtn.style.padding = '3px 8px';
+    saveBtn.textContent = t('btnSaveAttachment');
+    saveBtn.addEventListener('click', async () => {
+      try {
+        const plainB64 = await memDecrypt(att.data);
+        if (!plainB64) { toast(t('attSaveFailedToast')); return; }
+        const res = await api.saveAttachmentFile?.({
+          name: att.name,
+          dataBase64: plainB64,
+          expectedSha256: att.sha256 || '',
+        });
+        if (res && res.ok) toast(t('attSavedToast'));
+        else if (res && !res.canceled) toast(t('attSaveFailedToast'));
+      } catch {
+        toast(t('attSaveFailedToast'));
+      }
+    });
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'icon-btn cf-remove';
+    removeBtn.title = t('btnDel');
+    removeBtn.textContent = '✕';
+    removeBtn.addEventListener('click', () => {
+      modalAttachments.splice(idx, 1);
+      renderModalAttachments();
+    });
+
+    row.appendChild(nameEl);
+    row.appendChild(sizeEl);
+    row.appendChild(saveBtn);
+    row.appendChild(removeBtn);
+    listEl.appendChild(row);
+  });
+}
+
+async function handleAddAttachment() {
+  if (modalAttachments.length >= ATT_MAX_PER_ENTRY) {
+    toast(t('attMaxPerEntryErr'));
+    return;
+  }
+  try {
+    const res = await api.pickAttachmentFile?.();
+    if (!res || res.canceled) return;
+    if (!res.ok || !res.attachment) {
+      if (res?.error === 'too-large') toast(t('attTooLargeErr'));
+      else if (res?.error === 'empty') toast(t('attEmptyErr'));
+      else toast(t('attPickFailedToast'));
+      return;
+    }
+    const att = res.attachment;
+    const otherBytes = computeVaultAttachmentBytes(editId);
+    const modalBytes = modalAttachments.reduce((s, a) => s + (Number(a.size) || 0), 0);
+    if (otherBytes + modalBytes + (Number(att.size) || 0) > ATT_MAX_VAULT_BYTES) {
+      toast(t('attVaultQuotaErr'));
+      return;
+    }
+    const encData = await memEncrypt(att.data);
+    modalAttachments.push({ ...att, data: encData });
+    renderModalAttachments();
+  } catch {
+    toast(t('attPickFailedToast'));
+  }
 }
 
 async function serializeEntryPlain(e) {
@@ -124,6 +397,9 @@ async function serializeEntryPlain(e) {
   }
   if (Array.isArray(e.customFields)) {
     out.customFields = await transformCustomFieldsSecrets(e.customFields, memDecrypt);
+  }
+  if (Array.isArray(e.attachments)) {
+    out.attachments = await transformAttachmentsSecrets(e.attachments, memDecrypt);
   }
   return out;
 }
@@ -143,6 +419,9 @@ async function hydrateEntryMemory(e, id = null) {
   }
   if (Array.isArray(e.customFields)) {
     out.customFields = await transformCustomFieldsSecrets(e.customFields, memEncrypt);
+  }
+  if (Array.isArray(e.attachments)) {
+    out.attachments = await transformAttachmentsSecrets(e.attachments, memEncrypt);
   }
   return out;
 }
@@ -305,8 +584,35 @@ async function checkRecoveryStatus() {
 }
 
 async function handleRegenerateRecovery() {
-  if (!master) { toast(t('toastWrongPassword')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastWrongPassword')); return; }
   if (!confirm(t('confirmRegenRecovery'))) return;
+  if (!master && hasMainVaultSession() && typeof api.vaultSaveRecoveryActive === 'function') {
+    promptKeyfilePasswordAction(t('repromptModalDesc'), async (pw, msgEl) => {
+      try {
+        const rKey = generateRecoveryKey();
+        const res = await api.vaultSaveRecoveryActive({ currentPassword: pw, recoveryKey: rKey });
+        if (!res || !res.ok) {
+          if (msgEl) {
+            msgEl.textContent = res?.error === 'locked-out' ? (res.message || t('toastWrongPassword')) : t('toastWrongPassword');
+            msgEl.style.display = 'block';
+          }
+          return false;
+        }
+        if (res.kitEnc) {
+          try { localStorage.setItem(RECOVERY_KIT_STORAGE_KEY, res.kitEnc); } catch {}
+        }
+        document.getElementById('recoveryKeyDisplay').textContent = rKey;
+        document.getElementById('recoveryOverlay').classList.add('open');
+        await checkRecoveryStatus();
+        toast(t('toastRecoveryRegenerated'));
+        return true;
+      } catch {
+        if (msgEl) { msgEl.textContent = t('toastError'); msgEl.style.display = 'block'; }
+        return false;
+      }
+    });
+    return;
+  }
   try {
     const rKey = generateRecoveryKey();
     await saveRecoveryKey(rKey, master);
@@ -373,13 +679,19 @@ async function unlock() {
            return hydrateEntryMemory(e, id);
         }));
         if (hadCorruptArtifact) {
-          setTimeout(() => { if (master) persist().catch(() => {}); }, 200);
+          setTimeout(() => { if (isSessionUnlocked()) persist().catch(() => {}); }, 200);
         }
       }
       catch (err) {
         btn.disabled = false; loading.classList.remove('show');
         if (err && err.message && err.message.includes('Too many attempts')) {
           toast(err.message);
+        } else if (err && err.message && err.message.includes('KEYFILE_REQUIRED')) {
+          toast(t('toastKeyfileRequired'));
+          if (typeof refreshVaultKeyfileUI === 'function') refreshVaultKeyfileUI();
+        } else if (err && err.message && err.message.includes('KEYFILE_MISMATCH')) {
+          toast(t('toastKeyfileMismatch'));
+          if (typeof refreshVaultKeyfileUI === 'function') refreshVaultKeyfileUI();
         } else {
           toast(t('toastWrongPassword'));
         }
@@ -391,7 +703,20 @@ async function unlock() {
     } else { entries = []; }
   } else { entries = []; }
 
-  master = pw;
+  if (exists && hasMainVaultSession()) {
+    let hasDek = false;
+    try {
+      hasDek = typeof api.vaultSessionHasDek === 'function' ? Boolean(await api.vaultSessionHasDek()) : false;
+    } catch {}
+    isVaultUnlocked = true;
+    master = hasDek ? '' : pw;
+  } else if (!exists && hasMainVaultSession()) {
+    isVaultUnlocked = true;
+    master = '';
+  } else {
+    isVaultUnlocked = true;
+    master = pw;
+  }
   document.getElementById('masterInp').value = '';
   btn.disabled = false; loading.classList.remove('show');
   document.getElementById('lockScreen').style.display = 'none';
@@ -403,6 +728,7 @@ async function unlock() {
   api.setUnlockState(true);
   syncSshKeysToAgent().catch(() => {});
   refreshSshAgentSettingsUI().catch(() => {});
+  if (typeof refreshKdfSettingsUI === 'function') refreshKdfSettingsUI().catch(() => {});
   silentCheckForUpdates();
   checkRecoveryStatus();
   if (exists && window.FuinWhatsNewController) {
@@ -415,27 +741,69 @@ async function unlock() {
   }
   
   if (!exists) {
-    await persist();
-    const rKey = generateRecoveryKey();
-    await saveRecoveryKey(rKey, pw);
-    document.getElementById('recoveryKeyDisplay').textContent = rKey;
-    document.getElementById('recoveryOverlay').classList.add('open');
+    if (hasMainVaultSession()) {
+      const exportEntries = await Promise.all(entries.map(serializeEntryPlain));
+      const payload = { type: 'fuin/vault', categories: [], entries: exportEntries };
+      await api.vaultSessionCreate({ data: payload, password: pw });
+      isVaultUnlocked = true;
+      master = '';
+      renderCategoryNav();
+      if (typeof api.vaultSaveRecoveryActive === 'function') {
+        const rKey = generateRecoveryKey();
+        const recRes = await api.vaultSaveRecoveryActive({ currentPassword: pw, recoveryKey: rKey });
+        if (recRes && recRes.kitEnc) {
+          try { localStorage.setItem(RECOVERY_KIT_STORAGE_KEY, recRes.kitEnc); } catch {}
+        }
+        document.getElementById('recoveryKeyDisplay').textContent = rKey;
+        document.getElementById('recoveryOverlay').classList.add('open');
+      } else {
+        const rKey = generateRecoveryKey();
+        await saveRecoveryKey(rKey, pw);
+        document.getElementById('recoveryKeyDisplay').textContent = rKey;
+        document.getElementById('recoveryOverlay').classList.add('open');
+      }
+      if (typeof refreshKdfSettingsUI === 'function') refreshKdfSettingsUI().catch(() => {});
+    } else {
+      await persist();
+      const rKey = generateRecoveryKey();
+      await saveRecoveryKey(rKey, pw);
+      document.getElementById('recoveryKeyDisplay').textContent = rKey;
+      document.getElementById('recoveryOverlay').classList.add('open');
+    }
   }
 
-  if (api.saveTouchIdKey && localStorage.getItem('fuin-touchid-enabled') === 'true') {
+  if (localStorage.getItem('fuin-touchid-enabled') === 'true') {
     try {
-      const saved = await api.saveTouchIdKey(pw);
-      if (!saved) {
+      const kfSt = await api.vaultKeyfileStatus?.();
+      if (kfSt && kfSt.enabled) {
+        localStorage.setItem('fuin-touchid-enabled', 'false');
         const toggle = document.getElementById('touchIdSettingToggle');
         if (toggle) toggle.checked = false;
-        toast(t('toastTouchIdKeychainError'));
+      } else if (hasMainVaultSession() && typeof api.vaultSaveTouchIdActive === 'function') {
+        const tRes = await api.vaultSaveTouchIdActive(pw);
+        if (!tRes || !tRes.ok) {
+          const toggle = document.getElementById('touchIdSettingToggle');
+          if (toggle) toggle.checked = false;
+          const st = await api.getTouchIdStatus?.().catch(() => null);
+          toast(st?.lastError === 'touchid-unavailable' ? t('toastTouchIdUnavailableError') : t('toastTouchIdKeychainError'));
+        }
+      } else if (api.saveTouchIdKey) {
+        const saved = await api.saveTouchIdKey(pw);
+        if (!saved) {
+          const toggle = document.getElementById('touchIdSettingToggle');
+          if (toggle) toggle.checked = false;
+          const st = await api.getTouchIdStatus?.().catch(() => null);
+          toast(st?.lastError === 'touchid-unavailable' ? t('toastTouchIdUnavailableError') : t('toastTouchIdKeychainError'));
+        }
       }
     } catch {}
   }
 }
 
 function lock() {
+  isVaultUnlocked = false;
   master = null;
+  _pendingCalibratedKdf = null;
   sessionKey = null;
   entries = [];
   _latestHealthMetrics = null;
@@ -473,6 +841,10 @@ function lock() {
   if (sshFpEl) sshFpEl.textContent = '';
   const cfListEl = document.getElementById('customFieldsList');
   if (cfListEl) cfListEl.innerHTML = '';
+  modalAttachments = [];
+  const attListEl = document.getElementById('attachmentsList');
+  if (attListEl) attListEl.innerHTML = '';
+  if (typeof updateKdbxKeyfileUI === 'function') updateKdbxKeyfileUI(null, null);
   ['curPwInp','newMasterPwInp','newMasterPwConfirmInp','f-pw','f-card-cvv','f-card-pin','newPwInp','repromptPwInp','masterInp'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.type = 'password';
@@ -519,6 +891,7 @@ function lock() {
   try { if (api?.cancelClipboardClear) api.cancelClipboardClear(); } catch {}
   try { if (api?.setUnlockState) api.setUnlockState(false); } catch {}
   initTouchId();
+  refreshVaultKeyfileUI();
   document.getElementById('autoLockOverlay')?.classList.remove('open');
   if (pendingExtReveal) { try { api?.extRespond?.(pendingExtReveal.requestId, { error: 'locked' }); } catch {} pendingExtReveal = null; }
   document.getElementById('extRevealOverlay')?.classList.remove('open');
@@ -548,7 +921,20 @@ function initTouchId() {
             unlock();
           } else {
             const st = await api.getTouchIdStatus?.().catch(() => null);
-            if (st?.lastError === 'keychain-denied') {
+            const focusMaster = () => {
+              const inp = document.getElementById('masterInp');
+              if (inp && typeof inp.focus === 'function') inp.focus();
+            };
+            if (st?.lastError === 'biometry-lockout') {
+              toast(t('toastTouchIdLockoutError'));
+              focusMaster();
+            } else if (st?.lastError === 'touchid-unavailable') {
+              toast(t('toastTouchIdUnavailableError'));
+              focusMaster();
+            } else if (st?.lastError === 'biometric-failed') {
+              toast(t('toastTouchIdFailedError'));
+              focusMaster();
+            } else if (st?.lastError === 'keychain-denied') {
               toast(t('toastTouchIdKeychainError'));
             }
           }
@@ -576,7 +962,7 @@ api.onAutoLockWarningCancel(() => {
 });
 api.onForceLock((reason) => {
   document.getElementById('autoLockOverlay')?.classList.remove('open');
-  if (!master) return; // zaten kilitliyse tekrar işlem yapma
+  if (!isSessionUnlocked()) return; // zaten kilitliyse tekrar işlem yapma
   lock();
   const msgs = {
     idle:        t('autoLockIdle'),
@@ -763,7 +1149,7 @@ api.onExtLookupRequest((req) => {
 });
 
 api.onExtListVaultItemsRequest?.(async (req) => {
-  if (!master) {
+  if (!isSessionUnlocked()) {
     api.extRespond(req.requestId, { cards: [], notes: [] });
     return;
   }
@@ -924,7 +1310,7 @@ async function performExtCopySecure(entry, field, requestId) {
 }
 
 api.onExtCopySecureRequest?.(async (req) => {
-  if (!master) {
+  if (!isSessionUnlocked()) {
     api.extRespond(req.requestId, { error: 'locked' });
     return;
   }
@@ -989,7 +1375,7 @@ api.onExtExcludeDomainRequest?.((req) => {
 });
 
 api.onExtCheckSaveCandidateRequest?.(async (req) => {
-  if (!master) {
+  if (!isSessionUnlocked()) {
     api.extRespond(req.requestId, { error: 'locked' });
     return;
   }
@@ -1100,7 +1486,7 @@ function highlightSavedCard(entryId) {
 }
 
 api.onExtSaveCredentialRequest?.(async (req) => {
-  if (!master) {
+  if (!isSessionUnlocked()) {
     api.extRespond(req.requestId, { error: 'locked' });
     return;
   }
@@ -1239,7 +1625,7 @@ function denyExtReveal() {
 if (api.onExtPasskeyCreateRequest) {
   api.onExtPasskeyCreateRequest(async (req) => {
     if (!req || !req.requestId) return;
-    if (!master || !sessionKey || !api.passkeyCreateCrypto) {
+    if (!isSessionUnlocked() || !sessionKey || !api.passkeyCreateCrypto) {
       api.extRespond(req.requestId, { fallback: true, error: 'locked' });
       return;
     }
@@ -1311,7 +1697,7 @@ if (api.onExtPasskeyCreateRequest) {
 if (api.onExtPasskeyGetRequest) {
   api.onExtPasskeyGetRequest(async (req) => {
     if (!req || !req.requestId) return;
-    if (!master || !sessionKey || !api.passkeySignCrypto) {
+    if (!isSessionUnlocked() || !sessionKey || !api.passkeySignCrypto) {
       api.extRespond(req.requestId, { fallback: true, error: 'locked' });
       return;
     }
@@ -1388,7 +1774,7 @@ if (api.onExtPasskeyGetRequest) {
 document.getElementById('masterInp').addEventListener('keydown', e => e.key==='Enter' && unlock());
 
 async function syncSshKeysToAgent() {
-  if (!master || !api.sshAgentSyncKeys) return;
+  if (!isSessionUnlocked() || !api.sshAgentSyncKeys) return;
   try {
     const sshEntries = entries.filter(e => e && !e.isDeleted && e.type === 'ssh_key');
     const plainKeys = await Promise.all(sshEntries.map(async (e) => ({
@@ -1401,11 +1787,15 @@ async function syncSshKeysToAgent() {
 }
 
 async function persist() {
-  if (!master) return;
+  if (!isSessionUnlocked()) return;
   const exportEntries = await Promise.all(entries.map(serializeEntryPlain));
   const payload = { type: 'fuin/vault', categories: [], entries: exportEntries };
-  const enc = await api.encrypt(payload, master);
-  await api.saveData(enc);
+  if (!master && hasMainVaultSession()) {
+    await api.vaultSessionSave(payload);
+  } else {
+    const enc = await api.encrypt(payload, master);
+    await api.saveData(enc);
+  }
   renderCategoryNav();
   syncSshKeysToAgent().catch(() => {});
   refreshSshAgentSettingsUI().catch(() => {});
@@ -1499,11 +1889,14 @@ function renderCategoryNav() {
   if (badge) badge.textContent = `${cats.length}`;
   wrap.style.display = isCategoriesExpanded ? 'block' : 'none';
 
-  wrap.innerHTML = cats.map(c => `
-    <button class="nav-item nav-sub-item" data-action="set-view" data-val="cat:${esc(c)}">
-      <span>${esc(catLabel(c))}</span>
-      <span class="nav-count">${counts[c] || 0}</span>
-    </button>`).join('');
+  const catButtons = cats.map(c => _domEl('button', {
+    className: 'nav-item nav-sub-item',
+    dataset: { action: 'set-view', val: `cat:${c}` },
+  }, [
+    _domEl('span', { textContent: catLabel(c) }),
+    _domEl('span', { className: 'nav-count', textContent: String(counts[c] || 0) }),
+  ]));
+  _replaceChildrenSafe(wrap, catButtons);
 }
 
 // ── VIEWS ─────────────────────────────────────────────────────────
@@ -1679,11 +2072,13 @@ async function renderList() {
 
   const wrap = document.getElementById('pwList');
   if (!list.length) {
-    wrap.innerHTML=`<div class="empty">
-      <div class="empty-icon">◉</div>
-      <div class="empty-txt">${entries.length?t('emptyNoResults'):t('emptyNoEntries')}</div>
-      <div class="empty-sub">${entries.length?'':t('emptyStartHint')}</div>
-    </div>`;
+    _replaceChildrenSafe(wrap, [
+      _domEl('div', { className: 'empty' }, [
+        _domEl('div', { className: 'empty-icon', textContent: '◉' }),
+        _domEl('div', { className: 'empty-txt', textContent: entries.length ? t('emptyNoResults') : t('emptyNoEntries') }),
+        _domEl('div', { className: 'empty-sub', textContent: entries.length ? '' : t('emptyStartHint') }),
+      ]),
+    ]);
     inspector?.updateSidebarState?.(scoreMap, _latestHealthMetrics);
     inspector?.renderSubbar?.([]);
     inspector?.renderDetail?.([]);
@@ -1696,7 +2091,7 @@ async function renderList() {
   const dotClass = s => s>=3?'strong':s>=2?'medium':'weak';
 
   if (inspector && document.body.classList.contains('layout-atelier')) {
-    wrap.innerHTML = list.map((e, i) => {
+    const cards = list.map((e, i) => {
       const type = e.type || 'login';
       const isCard = type === 'card';
       const isNote = type === 'note';
@@ -1704,18 +2099,11 @@ async function renderList() {
       const isPasskey = type === 'passkey';
       const isSelected = e.id === activeSelectedId;
 
-      let iconHtml = '';
-      if (isCard) {
-        iconHtml = `<div class="pw-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg></div>`;
-      } else if (isNote) {
-        iconHtml = `<div class="pw-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>`;
-      } else if (isSsh) {
-        iconHtml = `<div class="pw-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div>`;
-      } else if (isPasskey) {
-        iconHtml = `<div class="pw-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M4 20c0-3.3 2.7-6 6-6"/><path d="M16 14l4 4"/><path d="M20 14l-4 4"/></svg></div>`;
-      } else {
-        iconHtml = `<div class="pw-icon">${esc(toLocaleUpper(String(e.site || '?').slice(0, 2)))}</div>`;
-      }
+      const iconEl = isCard ? _domEl('div', { className: 'pw-icon' }, [_makeActionSvg('card')])
+        : isNote ? _domEl('div', { className: 'pw-icon' }, [_makeActionSvg('note')])
+        : isSsh ? _domEl('div', { className: 'pw-icon' }, [_makeActionSvg('ssh')])
+        : isPasskey ? _domEl('div', { className: 'pw-icon' }, [_makeActionSvg('passkey')])
+        : _domEl('div', { className: 'pw-icon', textContent: toLocaleUpper(String(e.site || '?').slice(0, 2)) });
 
       let subtitle = '';
       if (isCard) {
@@ -1723,51 +2111,62 @@ async function renderList() {
         const l4 = e.cardLastFour || rawNum.slice(-4) || '••••';
         const brandInfo = detectCardBrand(rawNum);
         const brandName = (brandInfo && brandInfo.name) ? brandInfo.name : (e.cardBrand ? String(e.cardBrand).toUpperCase() : '');
-        subtitle = `${brandName ? esc(brandName) + ' ' : ''}•••• ${esc(l4)}`;
+        subtitle = `${brandName ? brandName + ' ' : ''}•••• ${l4}`;
       } else if (isNote) {
-        subtitle = esc(t('typeNote'));
+        subtitle = t('typeNote');
       } else if (isSsh) {
-        const fp = e.sshFingerprint ? esc(String(e.sshFingerprint).slice(0, 18) + '…') : '';
-        subtitle = `${esc(e.sshKeyType || t('typeSshKey'))}${fp ? ' · ' + fp : ''}`;
+        const fp = e.sshFingerprint ? String(e.sshFingerprint).slice(0, 18) + '…' : '';
+        subtitle = `${e.sshKeyType || t('typeSshKey')}${fp ? ' · ' + fp : ''}`;
       } else if (isPasskey) {
         const PASSKEY_ALG_LABELS = { '-48': 'ML-DSA-44', '-49': 'ML-DSA-65', '-50': 'ML-DSA-87', '-8': 'EdDSA', '-7': 'ES256' };
         const algName = PASSKEY_ALG_LABELS[String(Number(e.passkeyAlg || -7))] || 'ES256';
-        subtitle = `${esc(e.passkeyUserName || e.passkeyRpId || t('typePasskey'))} · ${esc(algName)}`;
+        subtitle = `${e.passkeyUserName || e.passkeyRpId || t('typePasskey')} · ${algName}`;
       } else {
-        subtitle = esc(e.username || '—');
+        subtitle = e.username || '—';
       }
 
-      const pills = [];
+      const pillNodes = [];
       if (e.isDeleted) {
-        pills.push(`<span class="atelier-pill pill-red">${esc(t('pillDeleted'))}</span>`);
+        pillNodes.push(_domEl('span', { className: 'atelier-pill pill-red', textContent: t('pillDeleted') }));
       } else {
-        if (type === 'login' && scores[i] <= 1) pills.push(`<span class="atelier-pill pill-amber">${esc(t('pillWeak'))}</span>`);
+        if (type === 'login' && scores[i] <= 1) pillNodes.push(_domEl('span', { className: 'atelier-pill pill-amber', textContent: t('pillWeak') }));
         if (e.url && typeof e.url === 'string' && /^http:\/\//i.test(e.url.trim())) {
-          pills.push(`<span class="atelier-pill pill-amber insecure-http-badge" title="${esc(t('warnInsecureHttp'))}">HTTP</span>`);
+          pillNodes.push(_domEl('span', { className: 'atelier-pill pill-amber insecure-http-badge', title: t('warnInsecureHttp'), textContent: 'HTTP' }));
         }
-        if (isPasskey) pills.push('<span class="atelier-pill pill-sage">PASSKEY</span>');
-        else if (isSsh) pills.push('<span class="atelier-pill pill-mu">SSH</span>');
-        else if (isNote) pills.push(`<span class="atelier-pill pill-mu">${esc(t('pillNote'))}</span>`);
-        else if (e.totp) pills.push('<span class="atelier-pill pill-sage">2FA</span>');
+        if (isPasskey) pillNodes.push(_domEl('span', { className: 'atelier-pill pill-sage', textContent: 'PASSKEY' }));
+        else if (isSsh) pillNodes.push(_domEl('span', { className: 'atelier-pill pill-mu', textContent: 'SSH' }));
+        else if (isNote) pillNodes.push(_domEl('span', { className: 'atelier-pill pill-mu', textContent: t('pillNote') }));
+        else if (e.totp) pillNodes.push(_domEl('span', { className: 'atelier-pill pill-sage', textContent: '2FA' }));
+        if (Array.isArray(e.attachments) && e.attachments.length > 0) {
+          pillNodes.push(_domEl('span', { className: 'atelier-pill pill-mu', style: 'display:inline-flex;align-items:center;' }, [
+            _makeActionSvg('paperclip'),
+            `${e.attachments.length} ${t('attBadgeLabel')}`,
+          ]));
+        }
       }
 
-      return `
-        <div class="pw-card${isSelected ? ' active' : ''}" data-id="${esc(e.id)}" tabindex="0" role="button">
-          ${iconHtml}
-          <div class="pw-info">
-            <div class="pw-site">
-              <span class="pw-site-left">
-                ${e.fav ? `<span class="fav-star" title="${esc(t('navFav'))}" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>` : ''}
-                <span class="pw-site-name">${esc(e.site)}</span>
-                ${e.reprompt ? `<span class="reprompt-badge" title="${esc(t('badgeReprompt'))}" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>` : ''}
-              </span>
-              <span class="pill-row">${pills.join('')}</span>
-            </div>
-            <span class="pw-user">${subtitle}</span>
-          </div>
-        </div>
-      `;
-    }).join('');
+      const leftChildren = [];
+      if (e.fav) leftChildren.push(_domEl('span', { className: 'fav-star', title: t('navFav'), 'aria-hidden': 'true' }, [_makeActionSvg('starFill')]));
+      leftChildren.push(_domEl('span', { className: 'pw-site-name', textContent: e.site || '' }));
+      if (e.reprompt) leftChildren.push(_domEl('span', { className: 'reprompt-badge', title: t('badgeReprompt'), 'aria-hidden': 'true' }, [_makeActionSvg('shield10')]));
+
+      return _domEl('div', {
+        className: `pw-card${isSelected ? ' active' : ''}`,
+        dataset: { id: e.id },
+        tabindex: '0',
+        role: 'button',
+      }, [
+        iconEl,
+        _domEl('div', { className: 'pw-info' }, [
+          _domEl('div', { className: 'pw-site' }, [
+            _domEl('span', { className: 'pw-site-left' }, leftChildren),
+            _domEl('span', { className: 'pill-row' }, pillNodes),
+          ]),
+          _domEl('span', { className: 'pw-user', textContent: subtitle }),
+        ]),
+      ]);
+    });
+    _replaceChildrenSafe(wrap, cards);
 
     inspector.updateSidebarState(scoreMap, _latestHealthMetrics);
     inspector.renderSubbar(list);
@@ -1775,169 +2174,145 @@ async function renderList() {
     return;
   }
 
-    wrap.innerHTML = list.map((e,i) => {
-        const type = e.type || 'login';
-        const isCard = type === 'card';
-        const isNote = type === 'note';
-        const isSsh = type === 'ssh_key';
-        const isPasskey = type === 'passkey';
+  const mkActBtn = (action, id, title, iconKind, extraClass) => _domEl('button', {
+    className: `act-btn${extraClass ? ' ' + extraClass : ''}`,
+    dataset: { action, val: id },
+    title,
+  }, [_makeActionSvg(iconKind)]);
 
-        let iconHtml = '';
-        if (isCard) {
-          iconHtml = `<div class="pw-icon" style="background:rgba(200,128,64,0.15); color:var(--amber); display:flex; align-items:center; justify-content:center;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
-          </div>`;
-        } else if (isNote) {
-          iconHtml = `<div class="pw-icon" style="background:rgba(90,154,110,0.15); color:var(--ac); display:flex; align-items:center; justify-content:center;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          </div>`;
-        } else if (isSsh) {
-          iconHtml = `<div class="pw-icon" style="background:rgba(90,154,110,0.15); color:var(--ac2); display:flex; align-items:center; justify-content:center;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-          </div>`;
-        } else if (isPasskey) {
-          iconHtml = `<div class="pw-icon" style="background:rgba(90,154,110,0.15); color:var(--ac); display:flex; align-items:center; justify-content:center;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="4"/><path d="M4 20c0-3.3 2.7-6 6-6"/><path d="M16 14l4 4"/><path d="M20 14l-4 4"/></svg>
-          </div>`;
-        } else {
-          iconHtml = `<div class="pw-icon">${esc(toLocaleUpper(String(e.site || '').slice(0, 2)))}</div>`;
-        }
+  const legacyCards = list.map((e, i) => {
+    const type = e.type || 'login';
+    const isCard = type === 'card';
+    const isNote = type === 'note';
+    const isSsh = type === 'ssh_key';
+    const isPasskey = type === 'passkey';
 
-        let userLabel = '';
-        let dotsPreview = '';
-        if (isCard) {
-          userLabel = esc(e.cardholderName || e.username || t('typeCard'));
-          const rawNum = (e.cardNumber && typeof e.cardNumber === 'string') ? e.cardNumber.replace(/\D/g, '') : '';
-          const l4 = e.cardLastFour || rawNum.slice(-4) || '••••';
-          const brandInfo = detectCardBrand(rawNum);
-          const brandName = (brandInfo && brandInfo.name) ? brandInfo.name : (e.cardBrand ? String(e.cardBrand).toUpperCase() : '');
-          dotsPreview = `${brandName ? esc(brandName) + ' ' : ''}•••• ${esc(l4)}`;
-        } else if (isNote) {
-          userLabel = esc(t('typeNote'));
-          dotsPreview = '••••••';
-        } else if (isSsh) {
-          userLabel = esc(e.sshKeyType || t('typeSshKey'));
-          dotsPreview = e.sshFingerprint ? esc(String(e.sshFingerprint).slice(0, 22) + '…') : 'SHA256:••••';
-        } else if (isPasskey) {
-          userLabel = esc(e.passkeyUserName || e.passkeyRpId || t('typePasskey'));
-          const PASSKEY_ALG_LABELS = {
-            '-48': 'ML-DSA-44',
-            '-49': 'ML-DSA-65',
-            '-50': 'ML-DSA-87',
-            '-8': 'EdDSA',
-            '-7': 'ES256',
-          };
-          const algName = PASSKEY_ALG_LABELS[String(Number(e.passkeyAlg || -7))] || 'ES256';
-          dotsPreview = `${esc(algName)} · ${esc(t('passkeySignCountLabel'))}: ${Number(e.passkeySignCount || 0)}`;
-        } else {
-          userLabel = esc(e.username) || '—';
-          dotsPreview = '••••••';
-        }
+    const iconEl = isCard
+      ? _domEl('div', { className: 'pw-icon', style: 'background:rgba(200,128,64,0.15); color:var(--amber); display:flex; align-items:center; justify-content:center;' }, [_makeActionSvg('card')])
+      : isNote
+        ? _domEl('div', { className: 'pw-icon', style: 'background:rgba(90,154,110,0.15); color:var(--ac); display:flex; align-items:center; justify-content:center;' }, [_makeActionSvg('note')])
+        : isSsh
+          ? _domEl('div', { className: 'pw-icon', style: 'background:rgba(90,154,110,0.15); color:var(--ac2); display:flex; align-items:center; justify-content:center;' }, [_makeActionSvg('ssh')])
+          : isPasskey
+            ? _domEl('div', { className: 'pw-icon', style: 'background:rgba(90,154,110,0.15); color:var(--ac); display:flex; align-items:center; justify-content:center;' }, [_makeActionSvg('passkey')])
+            : _domEl('div', { className: 'pw-icon', textContent: toLocaleUpper(String(e.site || '').slice(0, 2)) });
 
-        let actionButtons = '';
-        if (curView === 'trash') {
-          actionButtons = `
-            <button class="act-btn" data-action="restore-pw" data-val="${esc(e.id)}" title="${esc(t('btnRestore'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></button>
-            <button class="act-btn del" data-action="perm-del-pw" data-val="${esc(e.id)}" title="${esc(t('btnPermDel'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
-          `;
-        } else if (isCard) {
-          actionButtons = `
-            <button class="act-btn" data-action="copy-card-num" data-val="${esc(e.id)}" title="${esc(t('btnCopyCardNum'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
-            <button class="act-btn" data-action="copy-cvv" data-val="${esc(e.id)}" title="${esc(t('btnCopyCvv'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></button>
-            <button class="act-btn" data-action="reveal-pw" data-val="${esc(e.id)}" title="${esc(t('showPwTitle'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
-            <button class="act-btn" data-action="edit-pw" data-val="${esc(e.id)}" title="${esc(t('btnEdit'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-            <button class="act-btn del" data-action="del-pw" data-val="${esc(e.id)}" title="${esc(t('btnDel'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
-          `;
-        } else if (isNote) {
-          actionButtons = `
-            <button class="act-btn" data-action="copy-note" data-val="${esc(e.id)}" title="${esc(t('btnCopyNote'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
-            <button class="act-btn" data-action="reveal-pw" data-val="${esc(e.id)}" title="${esc(t('showPwTitle'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
-            <button class="act-btn" data-action="edit-pw" data-val="${esc(e.id)}" title="${esc(t('btnEdit'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-            <button class="act-btn del" data-action="del-pw" data-val="${esc(e.id)}" title="${esc(t('btnDel'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
-          `;
-        } else if (isSsh) {
-          actionButtons = `
-            <button class="act-btn" data-action="copy-ssh-pub" data-val="${esc(e.id)}" title="${esc(t('btnCopySshPub'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
-            <button class="act-btn" data-action="reveal-pw" data-val="${esc(e.id)}" title="${esc(t('showPwTitle'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
-            <button class="act-btn" data-action="edit-pw" data-val="${esc(e.id)}" title="${esc(t('btnEdit'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-            <button class="act-btn del" data-action="del-pw" data-val="${esc(e.id)}" title="${esc(t('btnDel'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
-          `;
-        } else if (isPasskey) {
-          actionButtons = `
-            <button class="act-btn del" data-action="del-pw" data-val="${esc(e.id)}" title="${esc(t('btnDel'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
-          `;
-        } else {
-          actionButtons = `
-            ${e.totp?`<button class="act-btn" data-action="show-totp" data-val="${esc(e.id)}" title="2FA"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></button>`:''}
-            <button class="act-btn" data-action="copy-pw" data-val="${esc(e.id)}" title="${esc(t('btnCopy'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
-            <button class="act-btn" data-action="reveal-pw" data-val="${esc(e.id)}" title="${esc(t('showPwTitle'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
-            <button class="act-btn" data-action="edit-pw" data-val="${esc(e.id)}" title="${esc(t('btnEdit'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-            <button class="act-btn del" data-action="del-pw" data-val="${esc(e.id)}" title="${esc(t('btnDel'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
-          `;
-        }
+    let userLabel = '';
+    let dotsPreview = '';
+    if (isCard) {
+      userLabel = e.cardholderName || e.username || t('typeCard');
+      const rawNum = (e.cardNumber && typeof e.cardNumber === 'string') ? e.cardNumber.replace(/\D/g, '') : '';
+      const l4 = e.cardLastFour || rawNum.slice(-4) || '••••';
+      const brandInfo = detectCardBrand(rawNum);
+      const brandName = (brandInfo && brandInfo.name) ? brandInfo.name : (e.cardBrand ? String(e.cardBrand).toUpperCase() : '');
+      dotsPreview = `${brandName ? brandName + ' ' : ''}•••• ${l4}`;
+    } else if (isNote) {
+      userLabel = t('typeNote');
+      dotsPreview = '••••••';
+    } else if (isSsh) {
+      userLabel = e.sshKeyType || t('typeSshKey');
+      dotsPreview = e.sshFingerprint ? String(e.sshFingerprint).slice(0, 22) + '…' : 'SHA256:••••';
+    } else if (isPasskey) {
+      userLabel = e.passkeyUserName || e.passkeyRpId || t('typePasskey');
+      const PASSKEY_ALG_LABELS = { '-48': 'ML-DSA-44', '-49': 'ML-DSA-65', '-50': 'ML-DSA-87', '-8': 'EdDSA', '-7': 'ES256' };
+      const algName = PASSKEY_ALG_LABELS[String(Number(e.passkeyAlg || -7))] || 'ES256';
+      dotsPreview = `${algName} · ${t('passkeySignCountLabel')}: ${Number(e.passkeySignCount || 0)}`;
+    } else {
+      userLabel = e.username || '—';
+      dotsPreview = '••••••';
+    }
 
-        return `
-          <div class="pw-card" data-id="${esc(e.id)}" style="animation-delay:${i*15}ms">
-            ${iconHtml}
-            <div class="pw-info">
-              <div class="pw-site">
-                ${e.fav ? `<span class="fav-star" title="${esc(t('navFav'))}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>` : ''}
-                <span class="pw-site-name">${esc(e.site)}</span>
-                ${e.reprompt ? `<span class="reprompt-badge" title="${esc(t('badgeReprompt'))}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>` : ''}
-                ${e.url && typeof e.url === 'string' && /^http:\/\//i.test(e.url.trim()) ? `<span class="insecure-http-badge" title="${esc(t('warnInsecureHttp'))}">HTTP</span>` : ''}
-              </div>
-              <div class="pw-meta">
-                <span class="pw-user">${userLabel}</span>
-                <span class="pw-cat">${esc(catLabel(e.category||(isCard?'Finans':'Diğer')))}</span>
-                ${Array.isArray(e.tags) ? e.tags.slice(0, 3).map(tg => `<span class="pw-tag">#${esc(tg)}</span>`).join('') : ''}
-                ${Array.isArray(e.customFields) && e.customFields.length > 0 ? `<span class="pw-cf-badge">+${e.customFields.length} ${esc(t('cfBadgeLabel'))}</span>` : ''}
-                <span class="pw-dots" id="dot-${esc(e.id)}" title="${esc(t('clickToRevealPw'))}">${dotsPreview}</span>
-                ${!isCard && !isNote && !isSsh && !isPasskey ? `<div class="str-dot ${dotClass(scores[i])}"></div>` : ''}
-              </div>
-            </div>
-            <div class="pw-actions">
-              ${actionButtons}
-            </div>
-          </div>
-        `;
-      }).join('');
+    const actionBtns = [];
+    if (curView === 'trash') {
+      actionBtns.push(mkActBtn('restore-pw', e.id, t('btnRestore'), 'restore'));
+      actionBtns.push(mkActBtn('perm-del-pw', e.id, t('btnPermDel'), 'x', 'del'));
+    } else if (isCard) {
+      actionBtns.push(mkActBtn('copy-card-num', e.id, t('btnCopyCardNum'), 'copy'));
+      actionBtns.push(mkActBtn('copy-cvv', e.id, t('btnCopyCvv'), 'shield'));
+      actionBtns.push(mkActBtn('reveal-pw', e.id, t('showPwTitle'), 'eye'));
+      actionBtns.push(mkActBtn('edit-pw', e.id, t('btnEdit'), 'edit'));
+      actionBtns.push(mkActBtn('del-pw', e.id, t('btnDel'), 'trash', 'del'));
+    } else if (isNote) {
+      actionBtns.push(mkActBtn('copy-note', e.id, t('btnCopyNote'), 'copy'));
+      actionBtns.push(mkActBtn('reveal-pw', e.id, t('showPwTitle'), 'eye'));
+      actionBtns.push(mkActBtn('edit-pw', e.id, t('btnEdit'), 'edit'));
+      actionBtns.push(mkActBtn('del-pw', e.id, t('btnDel'), 'trash', 'del'));
+    } else if (isSsh) {
+      actionBtns.push(mkActBtn('copy-ssh-pub', e.id, t('btnCopySshPub'), 'copy'));
+      actionBtns.push(mkActBtn('reveal-pw', e.id, t('showPwTitle'), 'eye'));
+      actionBtns.push(mkActBtn('edit-pw', e.id, t('btnEdit'), 'edit'));
+      actionBtns.push(mkActBtn('del-pw', e.id, t('btnDel'), 'trash', 'del'));
+    } else if (isPasskey) {
+      actionBtns.push(mkActBtn('del-pw', e.id, t('btnDel'), 'trash', 'del'));
+    } else {
+      if (e.totp) actionBtns.push(mkActBtn('show-totp', e.id, '2FA', 'clock'));
+      actionBtns.push(mkActBtn('copy-pw', e.id, t('btnCopy'), 'copy'));
+      actionBtns.push(mkActBtn('reveal-pw', e.id, t('showPwTitle'), 'eye'));
+      actionBtns.push(mkActBtn('edit-pw', e.id, t('btnEdit'), 'edit'));
+      actionBtns.push(mkActBtn('del-pw', e.id, t('btnDel'), 'trash', 'del'));
+    }
+
+    const siteChildren = [];
+    if (e.fav) siteChildren.push(_domEl('span', { className: 'fav-star', title: t('navFav') }, [_makeActionSvg('star')]));
+    siteChildren.push(_domEl('span', { className: 'pw-site-name', textContent: e.site || '' }));
+    if (e.reprompt) siteChildren.push(_domEl('span', { className: 'reprompt-badge', title: t('badgeReprompt') }, [_makeActionSvg('shield11')]));
+    if (e.url && typeof e.url === 'string' && /^http:\/\//i.test(e.url.trim())) {
+      siteChildren.push(_domEl('span', { className: 'insecure-http-badge', title: t('warnInsecureHttp'), textContent: 'HTTP' }));
+    }
+
+    const metaChildren = [
+      _domEl('span', { className: 'pw-user', textContent: userLabel }),
+      _domEl('span', { className: 'pw-cat', textContent: catLabel(e.category || (isCard ? 'Finans' : 'Diğer')) }),
+    ];
+    if (Array.isArray(e.tags)) {
+      e.tags.slice(0, 3).forEach(tg => metaChildren.push(_domEl('span', { className: 'pw-tag', textContent: `#${tg}` })));
+    }
+    if (Array.isArray(e.customFields) && e.customFields.length > 0) {
+      metaChildren.push(_domEl('span', { className: 'pw-cf-badge', textContent: `+${e.customFields.length} ${t('cfBadgeLabel')}` }));
+    }
+    if (Array.isArray(e.attachments) && e.attachments.length > 0) {
+      metaChildren.push(_domEl('span', { className: 'pw-cf-badge', style: 'display:inline-flex;align-items:center;' }, [
+        _makeActionSvg('paperclip'),
+        `${e.attachments.length} ${t('attBadgeLabel')}`,
+      ]));
+    }
+    metaChildren.push(_domEl('span', { className: 'pw-dots', id: `dot-${e.id}`, title: t('clickToRevealPw'), textContent: dotsPreview }));
+    if (!isCard && !isNote && !isSsh && !isPasskey) {
+      metaChildren.push(_domEl('div', { className: `str-dot ${dotClass(scores[i])}` }));
+    }
+
+    return _domEl('div', { className: 'pw-card', dataset: { id: e.id }, style: `animation-delay:${i * 15}ms` }, [
+      iconEl,
+      _domEl('div', { className: 'pw-info' }, [
+        _domEl('div', { className: 'pw-site' }, siteChildren),
+        _domEl('div', { className: 'pw-meta' }, metaChildren),
+      ]),
+      _domEl('div', { className: 'pw-actions' }, actionBtns),
+    ]);
+  });
+  _replaceChildrenSafe(wrap, legacyCards);
 }
 
 // ── SECURITY VIEW ─────────────────────────────────────────────────
 async function renderSecurity() {
   const info = await api.cryptoInfo();
-  document.getElementById('secGrid').innerHTML = `
-    <div class="sec-card"><div class="sec-card-title">${t('secKdf')}</div>
-      <div class="sec-card-value">${info.argon2?'Argon2id':'PBKDF2'}</div>
-      <div class="sec-card-sub">${info.kdf}</div></div>
-    <div class="sec-card"><div class="sec-card-title">${t('secDualKey')}</div>
-      <div class="sec-card-value">VaultKey + SyncKey</div>
-      <div class="sec-card-sub">${t('secDualKeySub')}</div></div>
-    <div class="sec-card"><div class="sec-card-title">${t('secEncryption')}</div>
-      <div class="sec-card-value">AES-256-GCM</div>
-      <div class="sec-card-sub">Authenticated encryption</div></div>
-    <div class="sec-card"><div class="sec-card-title">${t('secRamZero')}</div>
-      <div class="sec-card-value">${t('secRamZeroVal')}</div>
-      <div class="sec-card-sub">${t('secRamZeroSub')}</div></div>
-    <div class="sec-card"><div class="sec-card-title">${t('secTiming')}</div>
-      <div class="sec-card-value">${t('secTimingVal')}</div>
-      <div class="sec-card-sub">crypto.timingSafeEqual()</div></div>
-    <div class="sec-card"><div class="sec-card-title">${t('secClipboard')}</div>
-      <div class="sec-card-value">${t('secClipboardVal')}</div>
-      <div class="sec-card-sub">Electron clipboard API</div></div>
-    <div class="sec-card"><div class="sec-card-title">${t('secEntropy')}</div>
-      <div class="sec-card-value">${info.zxcvbn?'zxcvbn':t('secEntropySimpleName')}</div>
-      <div class="sec-card-sub">${info.zxcvbn?t('secEntropyReal'):t('secEntropySimple')}</div></div>
-    <div class="sec-card"><div class="sec-card-title">${t('secLanSync')}</div>
-      <div class="sec-card-value">${t('secLanSyncVal')}</div>
-      <div class="sec-card-sub">${t('secLanSyncSub')}</div></div>
-    <div class="sec-card"><div class="sec-card-title">${t('secPqc')}</div>
-      <div class="sec-card-value">${t('secPqcVal')}</div>
-      <div class="sec-card-sub">${t('secPqcSub')}</div></div>
-    <div class="sec-card"><div class="sec-card-title">${t('secReleaseSig')}</div>
-      <div class="sec-card-value">${t('secReleaseSigVal')}</div>
-      <div class="sec-card-sub">${t('secReleaseSigSub')}</div></div>
-  `;
+  const secCards = [
+    [t('secKdf'), info.argon2 ? 'Argon2id' : 'Unavailable', info.kdf],
+    [t('secDualKey'), 'VaultKey + SyncKey', t('secDualKeySub')],
+    [t('secEncryption'), 'AES-256-GCM', 'Authenticated encryption'],
+    [t('secRamZero'), t('secRamZeroVal'), t('secRamZeroSub')],
+    [t('secTiming'), t('secTimingVal'), 'crypto.timingSafeEqual()'],
+    [t('secClipboard'), t('secClipboardVal'), 'Electron clipboard API'],
+    [t('secEntropy'), info.zxcvbn ? 'zxcvbn' : t('secEntropySimpleName'), info.zxcvbn ? t('secEntropyReal') : t('secEntropySimple')],
+    [t('secLanSync'), t('secLanSyncVal'), t('secLanSyncSub')],
+    [t('secPqc'), t('secPqcVal'), t('secPqcSub')],
+    [t('secReleaseSig'), t('secReleaseSigVal'), t('secReleaseSigSub')],
+  ].map(([title, val, sub]) => _domEl('div', { className: 'sec-card' }, [
+    _domEl('div', { className: 'sec-card-title', textContent: title }),
+    _domEl('div', { className: 'sec-card-value', textContent: val }),
+    _domEl('div', { className: 'sec-card-sub', textContent: sub }),
+  ]));
+  _replaceChildrenSafe(document.getElementById('secGrid'), secCards);
 }
 
 // ── CRUD ──────────────────────────────────────────────────────────
@@ -2159,7 +2534,7 @@ function renderCustomFieldRow(field = { label: '', value: '', hidden: false }) {
   toggleBtn.className = `icon-btn cf-toggle${isHidden ? ' active' : ''}`;
   toggleBtn.title = t('cfToggleSecretTitle');
   toggleBtn.setAttribute('data-i18n-title', 'cfToggleSecretTitle');
-  toggleBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  toggleBtn.appendChild(_makeActionSvg('eye13'));
   toggleBtn.addEventListener('click', () => {
     isHidden = !isHidden;
     valInp.type = isHidden ? 'password' : 'text';
@@ -2171,7 +2546,7 @@ function renderCustomFieldRow(field = { label: '', value: '', hidden: false }) {
   copyBtn.className = 'icon-btn cf-copy';
   copyBtn.title = t('cfCopyTitle');
   copyBtn.setAttribute('data-i18n-title', 'cfCopyTitle');
-  copyBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  copyBtn.appendChild(_makeActionSvg('copy13'));
   copyBtn.addEventListener('click', async () => {
     if (valInp.value) {
       await copySecure(valInp.value, t('toastCfCopied'), 30000);
@@ -2231,10 +2606,14 @@ async function openAddModal(id=null, force=false) {
   const sel = document.getElementById('f-category');
   const defaults = ['Sosyal Medya', 'E-posta', 'Finans', 'Alışveriş', 'İş / Kurumsal', 'Oyun', 'Geliştirici / Araçlar', 'Eğitim', 'Diğer'];
   const allOpts = [...defaults];
-  sel.innerHTML = allOpts.map(c => {
-    let i18n = CATEGORY_KEY_MAP[c] || '';
-    return `<option value="${esc(c)}" ${i18n ? `data-i18n="${i18n}"` : ''}>${esc(catLabel(c))}</option>`;
-  }).join('');
+  _replaceChildrenSafe(sel, allOpts.map(c => {
+    const i18n = CATEGORY_KEY_MAP[c] || '';
+    return _domEl('option', {
+      value: c,
+      ...(i18n ? { 'data-i18n': i18n } : {}),
+      textContent: catLabel(c),
+    });
+  }));
   
   if(id) {
     const e = entries.find(x=>x.id===id);
@@ -2244,7 +2623,7 @@ async function openAddModal(id=null, force=false) {
     document.getElementById('f-site').value = e.site || '';
     const resolvedCat = canonicalCategory(e.category || (type === 'card' ? 'Finans' : 'Diğer'));
     if (resolvedCat && !allOpts.includes(resolvedCat)) {
-      sel.insertAdjacentHTML('beforeend', `<option value="${esc(resolvedCat)}">${esc(catLabel(resolvedCat))}</option>`);
+      sel.appendChild(_domEl('option', { value: resolvedCat, textContent: catLabel(resolvedCat) }));
     }
     sel.value = resolvedCat;
     document.getElementById('f-note').value = e.note || '';
@@ -2258,6 +2637,8 @@ async function openAddModal(id=null, force=false) {
         plainFields.forEach(cf => renderCustomFieldRow(cf));
       }
     }
+    modalAttachments = Array.isArray(e.attachments) ? e.attachments.map(a => ({ ...a })) : [];
+    renderModalAttachments();
     document.getElementById('f-fav').checked = !!e.fav;
     document.getElementById('f-reprompt').checked = !!e.reprompt;
 
@@ -2309,6 +2690,8 @@ async function openAddModal(id=null, force=false) {
     if (algEl) algEl.value = 'ed25519';
     const cfListEl = document.getElementById('customFieldsList');
     if (cfListEl) cfListEl.innerHTML = '';
+    modalAttachments = [];
+    renderModalAttachments();
     let defaultType = 'login';
     if (curView === 'type:card') defaultType = 'card';
     else if (curView === 'type:note') defaultType = 'note';
@@ -2353,6 +2736,9 @@ function closeModal(id) {
       cfList.querySelectorAll('input').forEach(inp => { inp.value = ''; });
       cfList.innerHTML = '';
     }
+    modalAttachments = [];
+    const attList = document.getElementById('attachmentsList');
+    if (attList) attList.innerHTML = '';
     const zWrap = document.getElementById('zxcvbnWrap');
     if (zWrap) zWrap.style.display = 'none';
   } else if (id === 'pwHistoryOverlay') {
@@ -2387,6 +2773,12 @@ async function saveEntry() {
   const plainCustomFields = collectCustomFieldsFromModal();
   const encryptedCustomFields = await transformCustomFieldsSecrets(plainCustomFields, memEncrypt);
 
+  const modalAttBytes = modalAttachments.reduce((s, a) => s + (Number(a.size) || 0), 0);
+  if (computeVaultAttachmentBytes(editId) + modalAttBytes > ATT_MAX_VAULT_BYTES) {
+    toast(t('attVaultQuotaErr'));
+    return;
+  }
+
   const entry={
     id: editId||crypto.randomUUID(),
     type: currentModalType,
@@ -2395,6 +2787,7 @@ async function saveEntry() {
     note:     document.getElementById('f-note').value.trim(),
     tags,
     customFields: encryptedCustomFields,
+    attachments: modalAttachments.slice(0, ATT_MAX_PER_ENTRY).map(a => ({ ...a })),
     fav:      document.getElementById('f-fav').checked,
     reprompt: document.getElementById('f-reprompt').checked,
     updated:  now,
@@ -2486,6 +2879,13 @@ async function delEntry(id) {
 async function restoreEntry(id) {
   const i = entries.findIndex(x=>x.id===id);
   if(i !== -1) {
+    const restoreBytes = Array.isArray(entries[i].attachments)
+      ? entries[i].attachments.reduce((s, a) => s + (Number(a?.size) || 0), 0)
+      : 0;
+    if (restoreBytes > 0 && computeVaultAttachmentBytes(id) + restoreBytes > ATT_MAX_VAULT_BYTES) {
+      toast(t('attVaultQuotaErr'));
+      return;
+    }
     const now = Date.now();
     entries[i].isDeleted = false;
     entries[i].deletedAt = null;
@@ -2792,11 +3192,17 @@ async function handleForgot() {
       recoveryVerified=false;
       closeForgot();
       toast(t('toastPasswordUpdated'));
-    } catch {
-      if (!master) {
+    } catch (err) {
+      if (!isSessionUnlocked()) {
         try { await api.setUnlockState?.(false); } catch {}
       }
-      showForgotMsg(t('forgotRecoveryFailed').replace('{word}', t('resetConfirmWord')),'red');
+      if (err && err.message && err.message.includes('KEYFILE_REQUIRED')) {
+        showForgotMsg(t('toastKeyfileRequired'), 'red');
+      } else if (err && err.message && err.message.includes('KEYFILE_MISMATCH')) {
+        showForgotMsg(t('toastKeyfileMismatch'), 'red');
+      } else {
+        showForgotMsg(t('forgotRecoveryFailed').replace('{word}', t('resetConfirmWord')),'red');
+      }
     }
   } finally {
     if (btn) btn.disabled = false;
@@ -2868,21 +3274,50 @@ function requireReprompt(idOrEntry, callback) {
   });
 }
 
+let _repromptBusy = false;
 async function verifyReprompt() {
+  if (_repromptBusy) return;
   const inp = document.getElementById('repromptPwInp');
   const msg = document.getElementById('repromptMsg');
   const val = inp ? inp.value : '';
   if (typeof repromptCustomVerifier === 'function') {
-    const ok = await repromptCustomVerifier(val, msg, inp);
-    if (ok) {
-      repromptCustomVerifier = null;
-      repromptPendingAction = null;
-      repromptCancelAction = null;
-      closeRepromptModal();
+    _repromptBusy = true;
+    const confirmBtn = document.getElementById('btnConfirmReprompt');
+    if (confirmBtn) confirmBtn.disabled = true;
+    try {
+      const ok = await repromptCustomVerifier(val, msg, inp);
+      if (ok) {
+        repromptCustomVerifier = null;
+        repromptPendingAction = null;
+        repromptCancelAction = null;
+        closeRepromptModal();
+      }
+    } finally {
+      _repromptBusy = false;
+      if (confirmBtn) confirmBtn.disabled = false;
     }
     return;
   }
-  if (constantTimeEqual(val, master)) {
+  let pwOk = false;
+  let lockoutMsg = null;
+  if (!master && hasMainVaultSession()) {
+    _repromptBusy = true;
+    const confirmBtn = document.getElementById('btnConfirmReprompt');
+    if (confirmBtn) confirmBtn.disabled = true;
+    try {
+      const res = await api.vaultVerifyMaster(val);
+      pwOk = Boolean(res && res.ok);
+      if (res && res.error === 'locked-out' && res.message) lockoutMsg = res.message;
+    } catch {
+      pwOk = false;
+    } finally {
+      _repromptBusy = false;
+      if (confirmBtn) confirmBtn.disabled = false;
+    }
+  } else {
+    pwOk = constantTimeEqual(val, master);
+  }
+  if (pwOk) {
     const action = repromptPendingAction;
     repromptPendingAction = null;
     repromptCancelAction = null;
@@ -2896,7 +3331,7 @@ async function verifyReprompt() {
     }
   } else {
     if (msg) {
-      msg.textContent = t('repromptWrongPw');
+      msg.textContent = lockoutMsg || t('repromptWrongPw');
       msg.style.display = 'block';
     }
     if (inp) {
@@ -2932,35 +3367,40 @@ async function openPwHistory() {
   if (!listEl) return;
   const entry = editId ? entries.find(x => x.id === editId) : null;
   if (!entry || !Array.isArray(entry.history) || entry.history.length === 0) {
-    listEl.innerHTML = `<div style="font-family:var(--mono);font-size:12px;color:var(--mu);text-align:center;padding:16px;">${esc(t('pwHistoryEmpty'))}</div>`;
+    _replaceChildrenSafe(listEl, [
+      _domEl('div', {
+        style: 'font-family:var(--mono);font-size:12px;color:var(--mu);text-align:center;padding:16px;',
+        textContent: t('pwHistoryEmpty'),
+      }),
+    ]);
   } else {
-    const itemsHtml = await Promise.all(entry.history.map(async (item, idx) => {
+    const itemNodes = await Promise.all(entry.history.map(async (item, idx) => {
       const decrypted = await memDecrypt(item.password);
       const d = new Date(item.date);
       const dateFormatted = isNaN(d.getTime()) ? '' : d.toLocaleString();
       const masked = decrypted ? (decrypted.length > 4 ? decrypted.slice(0, 2) + '••••' + decrypted.slice(-2) : '••••') : '••••';
-      return `
-        <div class="pw-history-item">
-          <div style="display:flex;flex-direction:column;gap:2px;overflow:hidden;flex:1;">
-            <div class="pw-hist-date">${esc(dateFormatted)}</div>
-            <div class="pw-hist-val">${esc(masked)}</div>
-          </div>
-          <button type="button" class="btn-io" data-copy-hist="${idx}" style="font-size:11px;padding:4px 8px;flex-shrink:0;">
-            ${esc(t('btnCopy'))}
-          </button>
-        </div>
-      `;
-    }));
-    listEl.innerHTML = itemsHtml.join('');
-    listEl.querySelectorAll('[data-copy-hist]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const idx = parseInt(btn.getAttribute('data-copy-hist'), 10);
+      const copyBtn = _domEl('button', {
+        type: 'button',
+        className: 'btn-io',
+        dataset: { 'copy-hist': String(idx) },
+        style: 'font-size:11px;padding:4px 8px;flex-shrink:0;',
+        textContent: t('btnCopy'),
+      });
+      copyBtn.addEventListener('click', async () => {
         if (entry.history[idx]) {
           const raw = await memDecrypt(entry.history[idx].password);
           await copySecure(raw, t('pwHistoryCopied'), 45000);
         }
       });
-    });
+      return _domEl('div', { className: 'pw-history-item' }, [
+        _domEl('div', { style: 'display:flex;flex-direction:column;gap:2px;overflow:hidden;flex:1;' }, [
+          _domEl('div', { className: 'pw-hist-date', textContent: dateFormatted }),
+          _domEl('div', { className: 'pw-hist-val', textContent: masked }),
+        ]),
+        copyBtn,
+      ]);
+    }));
+    _replaceChildrenSafe(listEl, itemNodes);
   }
   document.getElementById('pwHistoryOverlay')?.classList.add('open');
 }
@@ -3556,8 +3996,70 @@ async function resolveActiveRecoveryKey(masterPw) {
 }
 
 async function exportEmergencyKit() {
-  if (!master) {
+  if (!isSessionUnlocked()) {
     toast(t('toastLoginFirst'));
+    return;
+  }
+  const doExport = async (rKey) => {
+    const dateStr = new Date().toLocaleString();
+    const html = generateEmergencyKitHtml(rKey, dateStr);
+    const success = await api.exportFile({
+      content: html,
+      defaultName: 'Fuin-Acil-Durum-Kiti.html',
+      filters: [{ name: 'HTML Document', extensions: ['html'] }]
+    });
+    if (success) {
+      toast(t('toastEmergencyKitSaved'));
+    }
+  };
+  if (!master && hasMainVaultSession()) {
+    let rKey = normalizeRecoveryKeyFormat(document.getElementById('recoveryKeyDisplay')?.textContent?.trim() || '');
+    if (rKey) {
+      await doExport(rKey);
+      return;
+    }
+    promptKeyfilePasswordAction(t('repromptModalDesc'), async (pw, msgEl) => {
+      try {
+        const kitEnc = (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function')
+          ? localStorage.getItem(RECOVERY_KIT_STORAGE_KEY)
+          : null;
+        if (kitEnc && typeof api.vaultVerifyRecoveryKitActive === 'function') {
+          const vRes = await api.vaultVerifyRecoveryKitActive({ currentPassword: pw, kitEnc });
+          if (vRes && vRes.ok && vRes.key) {
+            const norm = normalizeRecoveryKeyFormat(vRes.key);
+            if (norm) {
+              const disp = document.getElementById('recoveryKeyDisplay');
+              if (disp) disp.textContent = norm;
+              await doExport(norm);
+              return true;
+            }
+          } else if (vRes && vRes.error === 'wrong-password') {
+            if (msgEl) { msgEl.textContent = t('toastWrongPassword'); msgEl.style.display = 'block'; }
+            return false;
+          }
+        }
+        const proceed = confirm(t('confirmGenKitRegen'));
+        if (!proceed) return true;
+        const newKey = generateRecoveryKey();
+        const recRes = await api.vaultSaveRecoveryActive({ currentPassword: pw, recoveryKey: newKey });
+        if (!recRes || !recRes.ok) {
+          if (msgEl) { msgEl.textContent = t('toastWrongPassword'); msgEl.style.display = 'block'; }
+          return false;
+        }
+        if (recRes.kitEnc) {
+          try { localStorage.setItem(RECOVERY_KIT_STORAGE_KEY, recRes.kitEnc); } catch {}
+        }
+        const disp = document.getElementById('recoveryKeyDisplay');
+        if (disp) disp.textContent = newKey;
+        document.getElementById('recoveryOverlay')?.classList.add('open');
+        await checkRecoveryStatus();
+        await doExport(newKey);
+        return true;
+      } catch {
+        if (msgEl) { msgEl.textContent = t('toastError'); msgEl.style.display = 'block'; }
+        return false;
+      }
+    });
     return;
   }
   let rKey = await resolveActiveRecoveryKey(master);
@@ -3578,16 +4080,7 @@ async function exportEmergencyKit() {
       await cacheRecoveryKitEnvelope(rKey, master);
     }
   }
-  const dateStr = new Date().toLocaleString();
-  const html = generateEmergencyKitHtml(rKey, dateStr);
-  const success = await api.exportFile({
-    content: html,
-    defaultName: 'Fuin-Acil-Durum-Kiti.html',
-    filters: [{ name: 'HTML Document', extensions: ['html'] }]
-  });
-  if (success) {
-    toast(t('toastEmergencyKitSaved'));
-  }
+  await doExport(rKey);
 }
 
 // ── RECOVERY KEY VERIFICATION (SELF-TEST) ─────────────────────────
@@ -3596,7 +4089,7 @@ function getVerifyRecoveryMsgEl() {
 }
 
 function openVerifyRecoveryModal() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   const inp = document.getElementById('verifyRecoveryInp');
   const msg = getVerifyRecoveryMsgEl();
   if (inp) inp.value = '';
@@ -3726,7 +4219,7 @@ function showChangePwMsg(text, type = 'red') {
 }
 
 function openChangeMasterPwModal() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   ['curPwInp', 'newMasterPwInp', 'newMasterPwConfirmInp'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
@@ -3757,7 +4250,7 @@ function closeChangeMasterPwModal() {
 }
 
 async function handleChangeMasterPw() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
 
   const curInp = document.getElementById('curPwInp');
   const newInp = document.getElementById('newMasterPwInp');
@@ -3771,7 +4264,7 @@ async function handleChangeMasterPw() {
 
   showChangePwMsg('');
 
-  if (!constantTimeEqual(curPw, master)) {
+  if (master && !constantTimeEqual(curPw, master)) {
     showChangePwMsg(t('changePwWrongCurrent'), 'red');
     curInp?.focus();
     return;
@@ -3799,7 +4292,68 @@ async function handleChangeMasterPw() {
   }
 
   try {
-    // Defense-in-depth: confirm on-disk vault decrypts with current password before re-encrypting
+    const plainEntries = await Promise.all(entries.map(serializeEntryPlain));
+    const vaultPayload = { type: 'fuin/vault', categories: [], entries: plainEntries };
+    const touchIdEnabled = (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function')
+      ? localStorage.getItem('fuin-touchid-enabled') === 'true'
+      : false;
+
+    if (!master && hasMainVaultSession()) {
+      // Resolve existing recovery key with curPw BEFORE rotating master password,
+      // because RECOVERY_KIT_STORAGE_KEY is encrypted under curPw.
+      let existingRecKey = normalizeRecoveryKeyFormat(document.getElementById('recoveryKeyDisplay')?.textContent?.trim() || '');
+      if (!existingRecKey && typeof api.vaultVerifyRecoveryKitActive === 'function') {
+        const kitEnc = (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function')
+          ? localStorage.getItem(RECOVERY_KIT_STORAGE_KEY)
+          : null;
+        if (kitEnc) {
+          try {
+            const kv = await api.vaultVerifyRecoveryKitActive({ currentPassword: curPw, kitEnc });
+            if (kv && kv.ok && kv.key) existingRecKey = normalizeRecoveryKeyFormat(kv.key);
+          } catch {}
+        }
+      }
+
+      const chRes = await api.vaultChangeMasterPw({
+        currentPassword: curPw,
+        newPassword: newPw,
+        data: vaultPayload,
+      });
+      if (!chRes || !chRes.ok) {
+        showChangePwMsg(chRes?.error === 'locked-out' ? (chRes.message || t('changePwWrongCurrent')) : t('changePwWrongCurrent'), 'red');
+        curInp?.focus();
+        return;
+      }
+      if (touchIdEnabled && typeof api.vaultSaveTouchIdActive === 'function') {
+        let touchSaved = false;
+        try {
+          const tRes = await api.vaultSaveTouchIdActive(newPw);
+          touchSaved = Boolean(tRes && tRes.ok);
+        } catch { touchSaved = false; }
+        if (!touchSaved) { try { await api.clearTouchIdKey?.(); } catch {} }
+      }
+      let rotatedRecoveryKey = '';
+      if (typeof api.vaultSaveRecoveryActive === 'function') {
+        const keyToSave = existingRecKey || generateRecoveryKey();
+        if (!existingRecKey) rotatedRecoveryKey = keyToSave;
+        const rRes = await api.vaultSaveRecoveryActive({ currentPassword: newPw, recoveryKey: keyToSave });
+        if (rRes && rRes.kitEnc) {
+          try { localStorage.setItem(RECOVERY_KIT_STORAGE_KEY, rRes.kitEnc); } catch {}
+        }
+      }
+      await checkRecoveryStatus();
+      closeChangeMasterPwModal();
+      if (rotatedRecoveryKey) {
+        const disp = document.getElementById('recoveryKeyDisplay');
+        if (disp) disp.textContent = rotatedRecoveryKey;
+        document.getElementById('recoveryOverlay')?.classList.add('open');
+      }
+      if (typeof refreshKdfSettingsUI === 'function') refreshKdfSettingsUI().catch(() => {});
+      toast(t('toastMasterPwChanged'));
+      return;
+    }
+
+    // Legacy / VM sandbox path
     const existingEnc = typeof api.loadData === 'function' ? await api.loadData() : null;
     if (existingEnc) {
       try {
@@ -3811,17 +4365,12 @@ async function handleChangeMasterPw() {
       }
     }
 
-    const plainEntries = await Promise.all(entries.map(serializeEntryPlain));
-    const vaultPayload = { type: 'fuin/vault', categories: [], entries: plainEntries };
     const newEnc = await api.encrypt(vaultPayload, newPw);
     await api.saveData(newEnc);
 
     const previousMaster = master;
     master = newPw;
 
-    const touchIdEnabled = (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function')
-      ? localStorage.getItem('fuin-touchid-enabled') === 'true'
-      : false;
     if (api.saveTouchIdKey && touchIdEnabled) {
       let touchSaved = false;
       try {
@@ -3924,12 +4473,17 @@ async function renderBackupHistoryList() {
       return;
     }
   } catch {
-    listEl.innerHTML = `<div style="font-family:var(--mono);font-size:12px;color:var(--red);text-align:center;padding:16px;">${esc(t('toastError'))}</div>`;
+    _replaceChildrenSafe(listEl, [
+      _domEl('div', {
+        style: 'font-family:var(--mono);font-size:12px;color:var(--red);text-align:center;padding:16px;',
+        textContent: t('toastError'),
+      }),
+    ]);
   }
 }
 
 async function openBackupHistoryModal() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   await renderBackupHistoryList();
   document.getElementById('backupHistoryOverlay')?.classList.add('open');
 }
@@ -3939,7 +4493,7 @@ function closeBackupHistoryModal() {
 }
 
 async function handleCreateManualBackup() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   try {
     const exists = await api.dataExists();
     if (!exists) {
@@ -3962,7 +4516,7 @@ async function handleCreateManualBackup() {
 }
 
 async function restoreSnapshotByFilename(filename) {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   if (!confirm(t('confirmRestoreSnapshot'))) return;
   try {
     const res = await api.restoreBackupSnapshot(filename);
@@ -3972,6 +4526,12 @@ async function restoreSnapshotByFilename(filename) {
     }
     const raw = res.ciphertext || await api.loadData();
     if (raw) {
+      if (!master && hasMainVaultSession()) {
+        closeBackupHistoryModal();
+        lock();
+        toast(t('toastSnapshotRestored'));
+        return;
+      }
       try {
         const parsed = await api.decrypt(raw, master);
         const list = (parsed && parsed.type === 'fuin/vault')
@@ -4032,7 +4592,7 @@ async function computeVaultHealth() {
     if (e.password && typeof e.password === 'object') {
       const cached = _pwScoreCache.get(e.password);
       if (typeof cached === 'number') return cached;
-      const computed = await getScore(await memDecrypt(e.password));
+      const computed = await getScore(decryptedPws[i]);
       _pwScoreCache.set(e.password, computed);
       return computed;
     }
@@ -4044,7 +4604,7 @@ async function computeVaultHealth() {
     scoreMap.set(e.id, scores[i]);
   });
 
-  const weak = loginEntries.filter((_, i) => scores[i] <= 1);
+  const weak = loginEntries.filter((_, i) => Boolean(decryptedPws[i]) && scores[i] <= 1);
   const medium = loginEntries.filter((_, i) => scores[i] === 2);
   const strong = loginEntries.filter((_, i) => scores[i] >= 3);
   const pwHashes = await Promise.all(decryptedPws.map(pw => (pw ? sha1hex(pw) : Promise.resolve(''))));
@@ -4067,9 +4627,16 @@ async function computeVaultHealth() {
   const httpItems = activeEntries.filter(e => e.url && typeof e.url === 'string' && /^http:\/\//i.test(e.url.trim()));
   const mfaCount = activeEntries.filter(e => e.totp || e.type === 'passkey').length;
   const uniqueIssueIds = new Set([...weak, ...dups, ...httpItems].map(x => x.id));
-  const healthScore = loginEntries.length === 0
-    ? 100
-    : Math.max(35, Math.min(100, 100 - weak.length * 10 - dups.length * 6 - httpItems.length * 6));
+  const healthScore = window.FuinHealthScanner?.calculateVaultHealthScore
+    ? window.FuinHealthScanner.calculateVaultHealthScore({
+        totalLogins: loginEntries.length,
+        weakCount: weak.length,
+        reusedCount: dups.length,
+        httpCount: httpItems.length,
+      })
+    : (loginEntries.length === 0
+        ? 100
+        : Math.max(0, Math.min(100, Math.round(100 - ((weak.length * 25 + dups.length * 15 + httpItems.length * 10) / (loginEntries.length * 40)) * 100))));
 
   _latestHealthMetrics = {
     score: healthScore,
@@ -4117,29 +4684,30 @@ async function renderHealth() {
   window.FuinAtelierInspector?.syncHealthMetrics?.(_latestHealthMetrics);
 
   if (document.body.classList.contains('layout-atelier')) {
-    document.getElementById('healthGrid').innerHTML = `
-      <div class="kpi-card">
-        <div class="kpi-label">${esc(t('sideHealthTitle'))}</div>
-        <div class="kpi-val ${healthScore >= 85 ? 'sage' : 'amber'}">${healthScore}%</div>
-        <div class="kpi-sub">${esc(t('healthKpiScoreSub', { n: activeEntries.length }))}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">${esc(t('healthKpiFlagged'))}</div>
-        <div class="kpi-val ${uniqueIssueIds.size > 0 ? 'amber' : 'sage'}">${uniqueIssueIds.size}</div>
-        <div class="kpi-sub">${esc(t('healthKpiFlaggedSub', { w: weak.length, r: dups.length, h: httpItems.length }))}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">${esc(t('healthKpiMfa'))}</div>
-        <div class="kpi-val sage">${mfaCount}</div>
-        <div class="kpi-sub">${esc(t('healthKpiMfaSub'))}</div>
-      </div>
-    `;
+    _replaceChildrenSafe(document.getElementById('healthGrid'), [
+      _domEl('div', { className: 'kpi-card' }, [
+        _domEl('div', { className: 'kpi-label', textContent: t('sideHealthTitle') }),
+        _domEl('div', { className: `kpi-val ${healthScore >= 85 ? 'sage' : 'amber'}`, textContent: `${healthScore}%` }),
+        _domEl('div', { className: 'kpi-sub', textContent: t('healthKpiScoreSub', { n: activeEntries.length }) }),
+      ]),
+      _domEl('div', { className: 'kpi-card' }, [
+        _domEl('div', { className: 'kpi-label', textContent: t('healthKpiFlagged') }),
+        _domEl('div', { className: `kpi-val ${uniqueIssueIds.size > 0 ? 'amber' : 'sage'}`, textContent: String(uniqueIssueIds.size) }),
+        _domEl('div', { className: 'kpi-sub', textContent: t('healthKpiFlaggedSub', { w: weak.length, r: dups.length, h: httpItems.length }) }),
+      ]),
+      _domEl('div', { className: 'kpi-card' }, [
+        _domEl('div', { className: 'kpi-label', textContent: t('healthKpiMfa') }),
+        _domEl('div', { className: 'kpi-val sage', textContent: String(mfaCount) }),
+        _domEl('div', { className: 'kpi-sub', textContent: t('healthKpiMfaSub') }),
+      ]),
+    ]);
 
     const issueRows = [];
     weak.forEach(e => issueRows.push({
       entry: e,
-      badge: `<span class="atelier-pill pill-red">${esc(t('pillWeak'))}</span>`,
-      desc: esc(t('healthIssueWeakDesc')),
+      badgeText: t('pillWeak'),
+      badgeClass: 'atelier-pill pill-red',
+      desc: t('healthIssueWeakDesc'),
     }));
     dups.forEach(e => {
       const peers = dupPeersById.get(e.id) || [];
@@ -4151,66 +4719,80 @@ async function renderHealth() {
       }
       issueRows.push({
         entry: e,
-        badge: `<span class="atelier-pill pill-amber">${esc(t('pillReused'))}</span>`,
-        desc: esc(desc),
+        badgeText: t('pillReused'),
+        badgeClass: 'atelier-pill pill-amber',
+        desc,
       });
     });
     httpItems.forEach(e => issueRows.push({
       entry: e,
-      badge: '<span class="atelier-pill pill-red">HTTP</span>',
-      desc: `${esc(e.url)} — ${esc(t('healthIssueHttpDesc'))}`,
+      badgeText: 'HTTP',
+      badgeClass: 'atelier-pill pill-red',
+      desc: `${e.url || ''} — ${t('healthIssueHttpDesc')}`,
     }));
 
-    document.getElementById('healthDetails').innerHTML = `
-      <div class="atelier-card">
-        <div class="atelier-card-head">
-          <span class="atelier-card-title">${esc(t('healthIssuesHeader', { n: issueRows.length }))}</span>
-          <span style="font-size:12px;color:var(--mu);">${esc(t('healthIssuesHint'))}</span>
-        </div>
-        ${issueRows.length ? issueRows.map(row => `
-          <div class="issue-row">
-            <div class="issue-info">
-              <div class="issue-title">
-                <span>${esc(row.entry.site || '—')}</span>
-                ${row.badge}
-              </div>
-              <div class="issue-desc">${row.desc}</div>
-            </div>
-            <div class="kv-actions">
-              <button type="button" class="mini-btn" data-action="inspect-entry" data-val="${esc(row.entry.id)}">${esc(t('healthBtnInspect'))}</button>
-              <button type="button" class="mini-btn primary" data-action="edit-pw" data-val="${esc(row.entry.id)}">${esc(t('btnEdit'))}</button>
-            </div>
-          </div>
-        `).join('') : `
-          <div style="padding:24px;text-align:center;color:var(--ac);font-size:13.5px;font-weight:500;">
-            ${esc(t('healthNoIssues'))}
-          </div>
-        `}
-      </div>
-    `;
+    const cardChildren = [
+      _domEl('div', { className: 'atelier-card-head' }, [
+        _domEl('span', { className: 'atelier-card-title', textContent: t('healthIssuesHeader', { n: issueRows.length }) }),
+        _domEl('span', { style: 'font-size:12px;color:var(--mu);', textContent: t('healthIssuesHint') }),
+      ]),
+    ];
+    if (issueRows.length) {
+      issueRows.forEach(row => {
+        cardChildren.push(_domEl('div', { className: 'issue-row' }, [
+          _domEl('div', { className: 'issue-info' }, [
+            _domEl('div', { className: 'issue-title' }, [
+              _domEl('span', { textContent: row.entry.site || '—' }),
+              _domEl('span', { className: row.badgeClass, textContent: row.badgeText }),
+            ]),
+            _domEl('div', { className: 'issue-desc', textContent: row.desc }),
+          ]),
+          _domEl('div', { className: 'kv-actions' }, [
+            _domEl('button', { type: 'button', className: 'mini-btn', dataset: { action: 'inspect-entry', val: row.entry.id }, textContent: t('healthBtnInspect') }),
+            _domEl('button', { type: 'button', className: 'mini-btn primary', dataset: { action: 'edit-pw', val: row.entry.id }, textContent: t('btnEdit') }),
+          ]),
+        ]));
+      });
+    } else {
+      cardChildren.push(_domEl('div', {
+        style: 'padding:24px;text-align:center;color:var(--ac);font-size:13.5px;font-weight:500;',
+        textContent: t('healthNoIssues'),
+      }));
+    }
+    _replaceChildrenSafe(document.getElementById('healthDetails'), [_domEl('div', { className: 'atelier-card' }, cardChildren)]);
     return;
   }
 
-  document.getElementById('healthGrid').innerHTML=`
-    <div class="h-card"><div class="h-num red">${weak.length}</div><div class="h-label">${t('healthWeak')}</div></div>
-    <div class="h-card"><div class="h-num amber">${medium.length}</div><div class="h-label">${t('healthMedium')}</div></div>
-    <div class="h-card"><div class="h-num green">${strong.length}</div><div class="h-label">${t('healthStrong')}</div></div>
-    <div class="h-card"><div class="h-num amber">${dups.length}</div><div class="h-label">${t('healthDup')}</div></div>
-    <div class="h-card"><div class="h-num green">${loginEntries.filter(e=>e.totp).length}</div><div class="h-label">${t('health2FA')}</div></div>
-    <div class="h-card"><div class="h-num" style="color:var(--ac2)">${entries.filter(e=>!e.isDeleted).length}</div><div class="h-label">${t('healthTotal')}</div></div>
-  `;
+  _replaceChildrenSafe(document.getElementById('healthGrid'), [
+    _domEl('div', { className: 'h-card' }, [_domEl('div', { className: 'h-num red', textContent: String(weak.length) }), _domEl('div', { className: 'h-label', textContent: t('healthWeak') })]),
+    _domEl('div', { className: 'h-card' }, [_domEl('div', { className: 'h-num amber', textContent: String(medium.length) }), _domEl('div', { className: 'h-label', textContent: t('healthMedium') })]),
+    _domEl('div', { className: 'h-card' }, [_domEl('div', { className: 'h-num green', textContent: String(strong.length) }), _domEl('div', { className: 'h-label', textContent: t('healthStrong') })]),
+    _domEl('div', { className: 'h-card' }, [_domEl('div', { className: 'h-num amber', textContent: String(dups.length) }), _domEl('div', { className: 'h-label', textContent: t('healthDup') })]),
+    _domEl('div', { className: 'h-card' }, [_domEl('div', { className: 'h-num green', textContent: String(loginEntries.filter(e => e.totp).length) }), _domEl('div', { className: 'h-label', textContent: t('health2FA') })]),
+    _domEl('div', { className: 'h-card' }, [_domEl('div', { className: 'h-num', style: 'color:var(--ac2)', textContent: String(entries.filter(e => !e.isDeleted).length) }), _domEl('div', { className: 'h-label', textContent: t('healthTotal') })]),
+  ]);
 
-  let html='';
-  if(weak.length){
-    html+=`<div class="h-section-title">${t('healthWeakSection')}</div>`;
-    html+=weak.map(e=>`<div class="h-item"><div class="h-dot red"></div><span>${esc(e.site)}</span><span style="margin-left:auto;font-size:11px;color:var(--mu)">${esc(e.username)}</span></div>`).join('');
+  const detailNodes = [];
+  if (weak.length) {
+    detailNodes.push(_domEl('div', { className: 'h-section-title', textContent: t('healthWeakSection') }));
+    weak.forEach(e => detailNodes.push(_domEl('div', { className: 'h-item' }, [
+      _domEl('div', { className: 'h-dot red' }),
+      _domEl('span', { textContent: e.site || '' }),
+      _domEl('span', { style: 'margin-left:auto;font-size:11px;color:var(--mu)', textContent: e.username || '' }),
+    ])));
   }
-  if(dupGroups.length){
-    html+=`<div class="h-section-title">${t('healthDupSection')}</div>`;
-    html+=dupGroups.map(g=>g.map(e=>`<div class="h-item"><div class="h-dot amber"></div><span>${esc(e.site)}</span><span style="margin-left:auto;font-size:11px;color:var(--mu)">${t('healthDupTag')}</span></div>`).join('')).join('');
+  if (dupGroups.length) {
+    detailNodes.push(_domEl('div', { className: 'h-section-title', textContent: t('healthDupSection') }));
+    dupGroups.forEach(g => g.forEach(e => detailNodes.push(_domEl('div', { className: 'h-item' }, [
+      _domEl('div', { className: 'h-dot amber' }),
+      _domEl('span', { textContent: e.site || '' }),
+      _domEl('span', { style: 'margin-left:auto;font-size:11px;color:var(--mu)', textContent: t('healthDupTag') }),
+    ]))));
   }
-  if(!weak.length&&!dupGroups.length) html=`<div style="font-family:var(--mono);font-size:13px;color:var(--mu);padding:20px 0">${t('healthNoIssues')}</div>`;
-  document.getElementById('healthDetails').innerHTML=html;
+  if (!weak.length && !dupGroups.length) {
+    detailNodes.push(_domEl('div', { style: 'font-family:var(--mono);font-size:13px;color:var(--mu);padding:20px 0', textContent: t('healthNoIssues') }));
+  }
+  _replaceChildrenSafe(document.getElementById('healthDetails'), detailNodes);
 }
 
 // ── HIBP ──────────────────────────────────────────────────────────
@@ -4252,41 +4834,65 @@ async function runHIBPScan() {
   const btn=document.getElementById('scanBtn');
   btn.disabled=true; btn.textContent=t('healthScanning');
   const el=document.getElementById('hibpResults');
-  el.innerHTML=`<div style="margin-bottom:14px"><div class="scan-bar-wrap"><div class="scan-bar" id="scanBar" style="width:0%"></div></div><div class="scan-status" id="scanSt">0 / ${scanTargets.length}</div></div>`;
+  _replaceChildrenSafe(el, [
+    _domEl('div', { style: 'margin-bottom:14px' }, [
+      _domEl('div', { className: 'scan-bar-wrap' }, [
+        _domEl('div', { className: 'scan-bar', id: 'scanBar', style: 'width:0%' }),
+      ]),
+      _domEl('div', { className: 'scan-status', id: 'scanSt', textContent: `0 / ${scanTargets.length}` }),
+    ]),
+  ]);
   const breached=[],errors=[];
   for(let i=0;i<scanTargets.length;i++){
-    if (!master || !sessionKey) return;
+    if (!isSessionUnlocked() || !sessionKey) return;
     const e=scanTargets[i];
     const sb=document.getElementById('scanBar');
     const ss=document.getElementById('scanSt');
     if(sb)sb.style.width=Math.round(i/scanTargets.length*100)+'%';
-    if(ss)ss.textContent=`${i+1} / ${scanTargets.length} — ${esc(e.site)}`;
+    if(ss)ss.textContent=`${i+1} / ${scanTargets.length} — ${e.site || ''}`;
     const decPw=await memDecrypt(e.password);
     const c=await checkPwned(decPw);
     if(c>0)breached.push({...e,count:c});
     else if(c<0)errors.push(e);
     await new Promise(r=>setTimeout(r,80));
   }
-  let html='<div style="margin-bottom:14px">';
+  const resultChildren = [];
   if(!breached.length&&!errors.length){
-    html+=`<div class="h-item" style="border-color:rgba(61,107,79,.3)"><div class="h-dot" style="background:var(--green)"></div><span>${t('hibpAllClean')}</span></div>`;
+    resultChildren.push(_domEl('div', { className: 'h-item', style: 'border-color:rgba(61,107,79,.3)' }, [
+      _domEl('div', { className: 'h-dot', style: 'background:var(--green)' }),
+      _domEl('span', { textContent: t('hibpAllClean') }),
+    ]));
   } else {
     if(breached.length){
       breached.sort((a,b)=>b.count-a.count);
-      html+=`<div class="h-section-title">${t('hibpBreachedSection')} (${breached.length})</div>`;
-      breached.forEach(e=>{html+=`<div class="breach-row"><div class="h-dot red"></div><div style="flex:1"><div class="breach-site">${esc(e.site)}</div><div class="breach-user">${esc(e.username)}</div></div><div class="breach-count">${e.count.toLocaleString(document.documentElement.lang==='en'?'en-US':'tr-TR')}${t('hibpBreachedCount')}</div><button class="act-btn" style="opacity:1" data-action="edit-pw" data-val="${esc(e.id)}" title="${t('hibpChangeBtn')}">✎</button></div>`;});
+      resultChildren.push(_domEl('div', { className: 'h-section-title', textContent: `${t('hibpBreachedSection')} (${breached.length})` }));
+      breached.forEach(e=>{
+        resultChildren.push(_domEl('div', { className: 'breach-row' }, [
+          _domEl('div', { className: 'h-dot red' }),
+          _domEl('div', { style: 'flex:1' }, [
+            _domEl('div', { className: 'breach-site', textContent: e.site || '' }),
+            _domEl('div', { className: 'breach-user', textContent: e.username || '' }),
+          ]),
+          _domEl('div', { className: 'breach-count', textContent: `${e.count.toLocaleString(document.documentElement.lang==='en'?'en-US':'tr-TR')}${t('hibpBreachedCount')}` }),
+          _domEl('button', { className: 'act-btn', style: 'opacity:1', dataset: { action: 'edit-pw', val: e.id }, title: t('hibpChangeBtn'), textContent: '✎' }),
+        ]));
+      });
     }
-    if(errors.length) html+=`<div style="font-family:var(--mono);font-size:11px;color:var(--mu);margin-top:8px">⚠ ${errors.length} ${t('hibpCheckFailed')}</div>`;
+    if(errors.length) {
+      resultChildren.push(_domEl('div', {
+        style: 'font-family:var(--mono);font-size:11px;color:var(--mu);margin-top:8px',
+        textContent: `⚠ ${errors.length} ${t('hibpCheckFailed')}`,
+      }));
+    }
   }
-  html+='</div>';
-  el.innerHTML=html;
+  _replaceChildrenSafe(el, [_domEl('div', { style: 'margin-bottom:14px' }, resultChildren)]);
   btn.disabled=false; btn.textContent=t('healthScanBtnAgain');
   toast(breached.length?`${breached.length} ${t('hibpFoundToast')}`:t('hibpCleanToast'));
 }
 
 // ── AIR-GAP SYNC (V2 FULL VAULT SNAPSHOT ONLY) ────────────────────
 async function openSyncWindow() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   if (!entries || entries.length === 0) { toast(t('toastNoDataToSync')); return; }
 
   // Invariant (SEC-CRIT-01 / INV-29): Sync V2 is strictly a FULL VAULT SNAPSHOT ONLY.
@@ -4416,12 +5022,12 @@ async function openSyncWindow() {
 let lanSyncCountdownTimer = null;
 
 async function handleSyncClick() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   startLanSyncFlow();
 }
 
 async function startLanSyncFlow() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
 
   const overlay = document.getElementById('lanSyncOverlay');
   const statusText = document.getElementById('lanSyncStatusText');
@@ -4516,7 +5122,7 @@ window.revokePairedDevice = async function(deviceId) {
 };
 
 async function openPairingModal() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   if (!api.generatePairingQR) return;
 
   try {
@@ -4545,16 +5151,8 @@ async function openPairingModal() {
 
 // ── IMPORT / EXPORT ───────────────────────────────────────────────
 async function exportEncryptedBackup() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
-  try {
-    const exportEntries = await Promise.all(entries.map(serializeEntryPlain));
-    const payload = {
-      type: 'fuin/vault',
-      exportedAt: Date.now(),
-      categories: [],
-      entries: exportEntries
-    };
-    const ciphertext = await api.encrypt(payload, master);
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
+  const saveEnvelopeFile = async (ciphertext) => {
     const content = window.FuinBackupController?.buildEncryptedBackupEnvelope
       ? window.FuinBackupController.buildEncryptedBackupEnvelope(ciphertext)
       : JSON.stringify({ format: 'fuin-encrypted-backup', version: 1, exportedAt: Date.now(), ciphertext }, null, 2);
@@ -4565,13 +5163,46 @@ async function exportEncryptedBackup() {
       filters: [{ name: 'Fuin Encrypted Backup', extensions: ['fuin', 'bak', 'enc'] }]
     });
     if (ok) toast(t('toastEncBackupExported'));
+  };
+  try {
+    const exportEntries = await Promise.all(entries.map(serializeEntryPlain));
+    const payload = {
+      type: 'fuin/vault',
+      exportedAt: Date.now(),
+      categories: [],
+      entries: exportEntries
+    };
+    if (!master && hasMainVaultSession() && typeof api.vaultExportEncrypted === 'function') {
+      promptKeyfilePasswordAction(t('repromptModalDesc'), async (pw, msgEl) => {
+        try {
+          const check = await api.vaultVerifyMaster(pw);
+          if (!check || !check.ok) {
+            if (msgEl) { msgEl.textContent = check?.message || t('toastWrongPassword'); msgEl.style.display = 'block'; }
+            return false;
+          }
+          const expRes = await api.vaultExportEncrypted({ password: pw, data: payload });
+          if (!expRes || !expRes.ok || !expRes.envelope) {
+            if (msgEl) { msgEl.textContent = t('toastError'); msgEl.style.display = 'block'; }
+            return false;
+          }
+          await saveEnvelopeFile(expRes.envelope);
+          return true;
+        } catch {
+          if (msgEl) { msgEl.textContent = t('toastError'); msgEl.style.display = 'block'; }
+          return false;
+        }
+      });
+      return;
+    }
+    const ciphertext = await api.encrypt(payload, master);
+    await saveEnvelopeFile(ciphertext);
   } catch (err) {
     toast(t('toastError') + ': ' + (err?.message || err));
   }
 }
 
 async function importEncryptedBackup() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   const raw = await api.importFile({
     filters: [{ name: 'Fuin Encrypted Backup', extensions: ['fuin', 'bak', 'enc', 'json'] }]
   });
@@ -4649,8 +5280,91 @@ async function importEncryptedBackup() {
   }
 }
 
+function updateKdbxKeyfileUI(fileName, hashHint) {
+  const statusEl = document.getElementById('kdbxKeyfileStatus');
+  const clearBtn = document.getElementById('btnKdbxClearKeyfile');
+  if (!statusEl || !clearBtn) return;
+  if (fileName) {
+    statusEl.textContent = `${fileName} (${hashHint || ''})`;
+    statusEl.style.display = 'inline';
+    clearBtn.style.display = 'inline-flex';
+  } else {
+    statusEl.textContent = '';
+    statusEl.style.display = 'none';
+    clearBtn.style.display = 'none';
+  }
+}
+
+async function refreshKdfSettingsUI() {
+  const badge = document.getElementById('kdfCurrentBadge');
+  if (!badge || !api?.vaultKdfInfo) return;
+  try {
+    const info = await api.vaultKdfInfo();
+    if (info && info.kdf) {
+      const mb = Math.round(info.kdf.m / 1024);
+      badge.textContent = `${info.format || 'v1'} · ${mb} MB · t=${info.kdf.t} · p=${info.kdf.p}`;
+    }
+  } catch {}
+}
+
+async function refreshVaultKeyfileUI() {
+  if (!api?.vaultKeyfileStatus) return;
+  try {
+    const st = await api.vaultKeyfileStatus();
+    const lockWrap = document.getElementById('lockKeyfileWrap');
+    const lockSel = document.getElementById('lockKeyfileSelected');
+    const lockClear = document.getElementById('btnLockClearKeyfile');
+    if (lockWrap) {
+      lockWrap.style.display = st.enabled ? 'block' : 'none';
+      if (lockSel) {
+        if (st.selectedFileName) {
+          lockSel.textContent = st.selectedFileName;
+          lockSel.title = st.selectedFileName;
+          lockSel.style.display = 'block';
+        } else {
+          lockSel.textContent = '';
+          lockSel.style.display = 'none';
+        }
+      }
+      if (lockClear) lockClear.style.display = st.selectedFileName ? 'inline-flex' : 'none';
+    }
+    const badge = document.getElementById('vaultKeyfileBadge');
+    const offBar = document.getElementById('vaultKeyfileActionsOff');
+    const onBar = document.getElementById('vaultKeyfileActionsOn');
+    if (badge) {
+      badge.textContent = st.enabled ? `${t('keyfileBadgeOn')} #${st.hashHint || ''}` : t('keyfileBadgeOff');
+      badge.className = st.enabled ? 'atelier-pill pill-amber' : 'atelier-pill pill-mu';
+    }
+    if (offBar) offBar.style.display = st.enabled ? 'none' : '';
+    if (onBar) onBar.style.display = st.enabled ? '' : 'none';
+  } catch {}
+}
+
+function promptKeyfilePasswordAction(messageText, onConfirm) {
+  repromptCancelAction = null;
+  repromptCustomVerifier = async (val, msgEl, inpEl) => {
+    if (!val) return false;
+    const ok = await onConfirm(val, msgEl);
+    if (!ok && inpEl) {
+      inpEl.select();
+      inpEl.focus();
+    }
+    return ok;
+  };
+  const overlay = document.getElementById('repromptOverlay');
+  const inp = document.getElementById('repromptPwInp');
+  const msg = document.getElementById('repromptMsg');
+  if (inp) { inp.value = ''; inp.type = 'password'; }
+  if (msg) {
+    msg.textContent = messageText;
+    msg.style.display = 'block';
+  }
+  overlay?.classList.add('open');
+  setTimeout(() => inp?.focus(), 80);
+}
+
 async function exportKdbx() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   try {
     const exportEntries = await Promise.all(entries.map(serializeEntryPlain));
     const datePart = new Date().toISOString().slice(0, 10);
@@ -4659,14 +5373,17 @@ async function exportKdbx() {
       password: master,
       defaultName: `fuin-kasa-${datePart}.kdbx`
     });
-    if (res && res.ok) toast(t('toastKdbxExported'));
+    if (res && res.ok) {
+      updateKdbxKeyfileUI(null, null);
+      toast(t('toastKdbxExported'));
+    }
   } catch (err) {
     toast(t('toastError') + ': ' + (err?.message || err));
   }
 }
 
 async function importKdbx() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   const sel = await api.selectKdbxImportFile();
   if (!sel || !sel.ok) {
     if (sel && !sel.canceled && sel.error) {
@@ -4677,12 +5394,13 @@ async function importKdbx() {
 
   repromptCancelAction = () => {
     api.clearPendingKdbxImport?.();
+    updateKdbxKeyfileUI(null, null);
   };
   repromptCustomVerifier = async (val, msgEl, inpEl) => {
-    if (!val) return false;
     try {
-      const res = await api.decryptSelectedKdbx(val);
+      const res = await api.decryptSelectedKdbx(val || '');
       if (res && res.ok) {
+        updateKdbxKeyfileUI(null, null);
         await processImportedEntries(res.entries || [], 'KeePass (.kdbx)', { format: 'kdbx' });
         toast(t('toastKdbxImported'));
         return true;
@@ -4724,7 +5442,7 @@ async function importKdbx() {
 }
 
 async function exportJSON() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   if(!confirm(t('confirmPlaintextExport'))) return;
   const exportEntries = await Promise.all(entries.map(serializeEntryPlain));
   const payload = { type: 'fuin/vault', categories: [], entries: exportEntries };
@@ -4733,7 +5451,7 @@ async function exportJSON() {
   toast(t('toastJsonExported'));
 }
 async function exportCSV() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   if(!confirm(t('confirmPlaintextExport'))) return;
   const exportEntries = await Promise.all(entries.map(serializeEntryPlain));
   const content = window.FuinBackupController?.buildPlaintextCsv
@@ -4787,12 +5505,22 @@ async function processImportedEntries(imported, label, meta = {}) {
   );
 
   let newEntries = imported.filter(x =>
-    x && x.site && (x.password || x.type === 'note' || x.type === 'card' || x.type === 'ssh_key' || x.type === 'passkey') &&
+    x && x.site && (x.password || x.type === 'note' || x.type === 'card' || x.type === 'ssh_key' || x.type === 'passkey' || (Array.isArray(x.attachments) && x.attachments.length > 0)) &&
     !currentDecrypted.some(e => isSameImportedEntry(x, e))
   );
 
   if (newEntries.length === 0) {
     toast(t('toastImportDuplicatesOnly'));
+    return;
+  }
+
+  const existingAttBytes = computeVaultAttachmentBytes(null);
+  const incomingAttBytes = newEntries.reduce((sum, e) => {
+    if (!Array.isArray(e.attachments)) return sum;
+    return sum + e.attachments.reduce((s, a) => s + (Number(a?.size) || 0), 0);
+  }, 0);
+  if (existingAttBytes + incomingAttBytes > ATT_MAX_VAULT_BYTES) {
+    toast(t('attVaultQuotaErr'));
     return;
   }
 
@@ -4813,27 +5541,43 @@ async function processImportedEntries(imported, label, meta = {}) {
 }
 
 async function importJSON() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   const raw = await api.importFile({ filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (!raw) return;
   try {
     const importers = window.FuinImporters || (typeof FuinImporters !== 'undefined' ? FuinImporters : null);
     const res = importers.importJSON(raw);
-    const jsonFormatNames = { bitwarden: 'Bitwarden', proton: 'Proton Pass', fuin: 'Fuin' };
+    const jsonFormatNames = { bitwarden: 'Bitwarden', proton: 'Proton Pass', '1password-1pux': '1Password (.1pux)', fuin: 'Fuin' };
     await processImportedEntries(res.entries, jsonFormatNames[res.format] || 'Fuin', res);
   } catch (err) {
     toast(t('toastInvalidFile') + err.message);
   }
 }
 
+async function importOnePux() {
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
+  if (typeof api.importOnePuxFile !== 'function') return;
+  try {
+    const res = await api.importOnePuxFile();
+    if (!res || res.canceled) return;
+    if (!res.ok) {
+      toast(t('toast1puxUnreadable') + (res.error || 'unknown-error'));
+      return;
+    }
+    await processImportedEntries(res.entries, '1Password (.1pux)', res);
+  } catch (err) {
+    toast(t('toast1puxUnreadable') + err.message);
+  }
+}
+
 async function importCSV() {
-  if (!master) { toast(t('toastLoginFirst')); return; }
+  if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
   const raw = await api.importFile({ filters: [{ name: 'CSV', extensions: ['csv', 'txt'] }] });
   if (!raw) return;
   try {
     const importers = window.FuinImporters || (typeof FuinImporters !== 'undefined' ? FuinImporters : null);
     const res = importers.importCSV(raw);
-    const formatNames = { bitwarden: 'Bitwarden', lastpass: 'LastPass', '1password': '1Password', proton: 'Proton Pass', chrome: 'Chrome/Edge', fuin: 'Fuin' };
+    const formatNames = { bitwarden: 'Bitwarden', lastpass: 'LastPass', '1password': '1Password', apple: 'Apple Passwords', proton: 'Proton Pass', chrome: 'Chrome/Edge', fuin: 'Fuin' };
     await processImportedEntries(res.entries, formatNames[res.format] || 'CSV', res);
   } catch (err) {
     toast(t('toastCsvUnreadable') + err.message);
@@ -4906,7 +5650,10 @@ function renderGenStrengthUI(res) {
     if (!pw) {
       fill.style.width = '0%';
       fill.style.background = 'var(--red)';
-      label.innerHTML = `<span>${esc(labels[0] || '...')}</span><span>0 bit</span>`;
+      _replaceChildrenSafe(label, [
+        _domEl('span', { textContent: labels[0] || '...' }),
+        _domEl('span', { textContent: '0 bit' }),
+      ]);
       return;
     }
     const isEn = document.documentElement.lang === 'en';
@@ -4916,7 +5663,10 @@ function renderGenStrengthUI(res) {
     const metaText = `${Math.round(res.entropy || 0)} ${bitUnit} · ${t('strengthCrackTime')} ${crackText || ''}`;
     fill.style.width = widths[score] || '20%';
     fill.style.background = colors[score] || 'var(--red)';
-    label.innerHTML = `<span style="color:${colors[score] || 'var(--mu)'}">${esc(tierText)}</span><span style="color:var(--mu);font-weight:500">${esc(metaText)}</span>`;
+    _replaceChildrenSafe(label, [
+      _domEl('span', { style: `color:${colors[score] || 'var(--mu)'}`, textContent: tierText }),
+      _domEl('span', { style: 'color:var(--mu);font-weight:500', textContent: metaText }),
+    ]);
   }
 }
 
@@ -5039,7 +5789,27 @@ function refreshDynamicI18nLabels() {
   if (window.FuinAtelierInspector && typeof window.FuinAtelierInspector.onLanguageChanged === 'function') {
     window.FuinAtelierInspector.onLanguageChanged();
   }
-  if (!master) return; // kilit ekranındayken dinamik liste/kategori yok
+  refreshVaultKeyfileUI();
+  const kdfSliderEl = document.getElementById('kdfTargetSec');
+  const kdfSecLabelEl = document.getElementById('kdfTargetSecLabel');
+  if (kdfSliderEl && kdfSecLabelEl) {
+    kdfSecLabelEl.textContent = t('kdfSecUnit', { s: Number(kdfSliderEl.value || 1).toFixed(1) });
+  }
+  if (typeof refreshKdfSettingsUI === 'function') refreshKdfSettingsUI().catch(() => {});
+  const kdfPreviewEl = document.getElementById('kdfCalibratedPreview');
+  if (kdfPreviewEl && _pendingCalibratedKdf) {
+    kdfPreviewEl.textContent = t('kdfPreviewText', {
+      m: Math.round(_pendingCalibratedKdf.m / 1024),
+      t: _pendingCalibratedKdf.t,
+      p: _pendingCalibratedKdf.p,
+      ms: _pendingCalibratedKdf.measuredMs || 0,
+    });
+    kdfPreviewEl.style.display = 'block';
+  }
+  if (document.getElementById('addOverlay')?.classList.contains('open')) {
+    renderModalAttachments();
+  }
+  if (!isSessionUnlocked()) return; // kilit ekranındayken dinamik liste/kategori yok
   renderCategoryNav();
   if (curView === 'all' || curView === 'fav' || curView === 'trash') {
     const el = document.getElementById('viewTitle');
@@ -5228,6 +5998,8 @@ function initAppListeners() {
       copyNote,
       copySshPub,
       openUrl: (u) => api?.openUrl?.(u),
+      saveAttachmentFile: (opts) => api?.saveAttachmentFile?.(opts),
+      formatAttachmentSize,
       setView,
       renderList,
       toast,
@@ -5437,8 +6209,172 @@ function initAppListeners() {
   document.getElementById('btnImportEncrypted')?.addEventListener('click', importEncryptedBackup);
   document.getElementById('btnExportKdbx')?.addEventListener('click', exportKdbx);
   document.getElementById('btnImportKdbx')?.addEventListener('click', importKdbx);
+  document.getElementById('btnKdbxSelectKeyfile')?.addEventListener('click', async () => {
+    const res = await api.selectKdbxKeyfile?.();
+    if (res && res.ok) {
+      updateKdbxKeyfileUI(res.fileName, res.hashHint);
+      toast(t('toastKeyfileSelected', { file: res.fileName }));
+    } else if (res && !res.canceled) {
+      toast(t('toastKeyfileInvalid'));
+    }
+  });
+  document.getElementById('btnKdbxGenKeyfile')?.addEventListener('click', async () => {
+    try {
+      const res = await api.generateAndSaveKeyfile?.({ defaultName: 'fuin-kdbx.keyx' });
+      if (res && res.ok) {
+        updateKdbxKeyfileUI(res.fileName, res.hashHint);
+        toast(t('toastKdbxKeyfileGenerated', { hash: res.hashHint }));
+      } else if (res && !res.canceled) {
+        toast(t('toastKeyfileError'));
+      }
+    } catch {
+      toast(t('toastKeyfileError'));
+    }
+  });
+  document.getElementById('btnKdbxClearKeyfile')?.addEventListener('click', async () => {
+    await api.clearKdbxKeyfile?.();
+    updateKdbxKeyfileUI(null, null);
+  });
+  document.getElementById('btnLockSelectKeyfile')?.addEventListener('click', async () => {
+    const res = await api.vaultKeyfileSelect?.();
+    if (res && res.ok) {
+      toast(t('toastKeyfileSelected', { file: res.fileName }));
+      refreshVaultKeyfileUI();
+    } else if (res && res.error === 'hash-mismatch') {
+      toast(t('toastKeyfileMismatch'));
+      refreshVaultKeyfileUI();
+    } else if (res && !res.canceled) {
+      toast(t('toastKeyfileInvalid'));
+    }
+  });
+  document.getElementById('btnLockClearKeyfile')?.addEventListener('click', async () => {
+    await api.vaultKeyfileClearSelection?.();
+    refreshVaultKeyfileUI();
+  });
+  const handleEnableKeyfile = (mode) => {
+    if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
+    promptKeyfilePasswordAction(t('promptKeyfileEnableConfirm'), async (pw, msgEl) => {
+      const res = await api.vaultKeyfileEnable?.({ mode, currentPassword: pw });
+      if (res && res.ok) {
+        localStorage.setItem('fuin-touchid-enabled', 'false');
+        const tToggle = document.getElementById('touchIdSettingToggle');
+        if (tToggle) tToggle.checked = false;
+        refreshVaultKeyfileUI();
+        initTouchId();
+        toast(t('toastKeyfileEnabled', { hash: res.hashHint }));
+        return true;
+      }
+      if (res && res.canceled) return true;
+      if (msgEl) {
+        msgEl.textContent = res?.error === 'wrong-password' ? t('toastWrongPassword') : t('toastKeyfileError');
+        msgEl.style.display = 'block';
+      }
+      return false;
+    });
+  };
+  document.getElementById('btnKeyfileEnableGenerate')?.addEventListener('click', () => handleEnableKeyfile('generate'));
+  document.getElementById('btnKeyfileEnableExisting')?.addEventListener('click', () => handleEnableKeyfile('existing'));
+  document.getElementById('btnKeyfileDisable')?.addEventListener('click', () => {
+    if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
+    promptKeyfilePasswordAction(t('promptKeyfileDisableConfirm'), async (pw, msgEl) => {
+      const res = await api.vaultKeyfileDisable?.({ currentPassword: pw });
+      if (res && res.ok) {
+        refreshVaultKeyfileUI();
+        toast(t('toastKeyfileDisabled'));
+        return true;
+      }
+      if (msgEl) {
+        msgEl.textContent = res?.error === 'wrong-password' ? t('toastWrongPassword') : t('toastKeyfileError');
+        msgEl.style.display = 'block';
+      }
+      return false;
+    });
+  });
+  refreshVaultKeyfileUI();
+
+  // Argon2id Target Duration Calibration UI
+  const kdfSlider = document.getElementById('kdfTargetSec');
+  const kdfSecLabel = document.getElementById('kdfTargetSecLabel');
+  const btnKdfCal = document.getElementById('btnKdfCalibrate');
+  const btnKdfApply = document.getElementById('btnKdfApply');
+  const kdfPreview = document.getElementById('kdfCalibratedPreview');
+  if (kdfSlider && kdfSecLabel) {
+    const updateSliderLabel = () => {
+      kdfSecLabel.textContent = t('kdfSecUnit', { s: Number(kdfSlider.value || 1).toFixed(1) });
+    };
+    kdfSlider.addEventListener('input', updateSliderLabel);
+    updateSliderLabel();
+  }
+  btnKdfCal?.addEventListener('click', async () => {
+    if (!isSessionUnlocked()) { toast(t('toastLoginFirst')); return; }
+    if (!api?.vaultKdfCalibrate) return;
+    const origTxt = btnKdfCal.textContent;
+    btnKdfCal.disabled = true;
+    btnKdfCal.textContent = t('kdfCalibrating');
+    if (btnKdfApply) btnKdfApply.disabled = true;
+    try {
+      const targetMs = Math.round(Number(kdfSlider?.value || 1) * 1000);
+      const res = await api.vaultKdfCalibrate(targetMs);
+      if (res && res.ok) {
+        _pendingCalibratedKdf = { alg: 'argon2id', m: res.m, t: res.t, p: res.p, measuredMs: res.measuredMs };
+        if (kdfPreview) {
+          kdfPreview.textContent = t('kdfPreviewText', {
+            m: Math.round(res.m / 1024),
+            t: res.t,
+            p: res.p,
+            ms: res.measuredMs,
+          });
+          kdfPreview.style.display = 'block';
+        }
+        if (btnKdfApply) btnKdfApply.disabled = false;
+        toast(t('toastKdfCalibrated'));
+      } else {
+        toast(t('toastKdfError'));
+      }
+    } catch {
+      toast(t('toastKdfError'));
+    } finally {
+      btnKdfCal.disabled = false;
+      btnKdfCal.textContent = origTxt;
+    }
+  });
+  btnKdfApply?.addEventListener('click', () => {
+    if (!isSessionUnlocked() || !_pendingCalibratedKdf) return;
+    const chosenKdf = {
+      alg: _pendingCalibratedKdf.alg,
+      m: _pendingCalibratedKdf.m,
+      t: _pendingCalibratedKdf.t,
+      p: _pendingCalibratedKdf.p,
+    };
+    promptKeyfilePasswordAction(t('kdfPromptApply'), async (pw, msgEl) => {
+      try {
+        const plainEntries = await Promise.all(entries.map(serializeEntryPlain));
+        const payload = { type: 'fuin/vault', categories: [], entries: plainEntries };
+        const res = await api.vaultKdfApply({ currentPassword: pw, kdf: chosenKdf, data: payload });
+        if (res && res.ok) {
+          master = '';
+          isVaultUnlocked = true;
+          _pendingCalibratedKdf = null;
+          if (btnKdfApply) btnKdfApply.disabled = true;
+          if (kdfPreview) kdfPreview.style.display = 'none';
+          await refreshKdfSettingsUI();
+          toast(t('toastKdfApplied'));
+          return true;
+        }
+        if (msgEl) {
+          msgEl.textContent = res?.error === 'wrong-password' ? t('toastWrongPassword') : (res?.message || t('toastKdfError'));
+          msgEl.style.display = 'block';
+        }
+        return false;
+      } catch {
+        if (msgEl) { msgEl.textContent = t('toastKdfError'); msgEl.style.display = 'block'; }
+        return false;
+      }
+    });
+  });
   document.getElementById('btnExportJSON')?.addEventListener('click', exportJSON);
   document.getElementById('btnExportCSV')?.addEventListener('click', exportCSV);
+  document.getElementById('btnImport1pux')?.addEventListener('click', importOnePux);
   document.getElementById('btnImportJSON')?.addEventListener('click', importJSON);
   document.getElementById('btnImportCSV')?.addEventListener('click', importCSV);
   document.getElementById('updateBtn')?.addEventListener('click', checkForUpdates);
@@ -5470,13 +6406,41 @@ function initAppListeners() {
     touchIdToggle.addEventListener('change', async (e) => {
       const checked = Boolean(e.target.checked);
       if (checked) {
+        if (!master && hasMainVaultSession() && typeof api?.vaultSaveTouchIdActive === 'function') {
+          promptKeyfilePasswordAction(t('repromptModalDesc'), async (pw, msgEl) => {
+            try {
+              const tRes = await api.vaultSaveTouchIdActive(pw);
+              if (!tRes || !tRes.ok) {
+                if (tRes?.error === 'wrong-password' || tRes?.error === 'locked-out') {
+                  if (msgEl) { msgEl.textContent = tRes?.message || t('toastWrongPassword'); msgEl.style.display = 'block'; }
+                  return false;
+                }
+                e.target.checked = false;
+                localStorage.setItem('fuin-touchid-enabled', 'false');
+                const st = await api.getTouchIdStatus?.().catch(() => null);
+                toast(st?.lastError === 'touchid-unavailable' ? t('toastTouchIdUnavailableError') : t('toastTouchIdKeychainError'));
+                return true;
+              }
+              localStorage.setItem('fuin-touchid-enabled', 'true');
+              toast(t('toastTouchIdEnabled'));
+              return true;
+            } catch {
+              e.target.checked = false;
+              localStorage.setItem('fuin-touchid-enabled', 'false');
+              toast(t('toastTouchIdKeychainError'));
+              return true;
+            }
+          });
+          return;
+        }
         if (typeof master !== 'undefined' && master && api?.saveTouchIdKey) {
           let ok = false;
           try { ok = Boolean(await api.saveTouchIdKey(master)); } catch { ok = false; }
           if (!ok) {
             e.target.checked = false;
             localStorage.setItem('fuin-touchid-enabled', 'false');
-            toast(t('toastTouchIdKeychainError'));
+            const st = await api.getTouchIdStatus?.().catch(() => null);
+            toast(st?.lastError === 'touchid-unavailable' ? t('toastTouchIdUnavailableError') : t('toastTouchIdKeychainError'));
             return;
           }
           localStorage.setItem('fuin-touchid-enabled', 'true');
@@ -5505,6 +6469,7 @@ function initAppListeners() {
   });
   document.getElementById('btnGenPw')?.addEventListener('click', genPw);
   document.getElementById('btnAddCustomField')?.addEventListener('click', () => renderCustomFieldRow());
+  document.getElementById('btnAddAttachment')?.addEventListener('click', handleAddAttachment);
   document.getElementById('f-2fa-toggle')?.addEventListener('change', toggle2FA);
   document.getElementById('btnCancelAdd')?.addEventListener('click', () => closeModal('addOverlay'));
   document.getElementById('btnSaveEntry')?.addEventListener('click', saveEntry);

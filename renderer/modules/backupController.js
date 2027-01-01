@@ -99,6 +99,9 @@
       const parsedJson = JSON.parse(trimmed);
       if (typeof parsedJson === 'string') {
         ciphertext = parsedJson;
+      } else if (parsedJson && parsedJson.format === 'fuin-vault-v2' && parsedJson.version === 2) {
+        ciphertext = trimmed;
+        kdf = 'fuin-vault-v2';
       } else if (parsedJson && typeof parsedJson.ciphertext === 'string') {
         ciphertext = parsedJson.ciphertext;
         if (typeof parsedJson.kdf === 'string') kdf = parsedJson.kdf;

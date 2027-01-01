@@ -38,8 +38,8 @@ check('1. getElectronFuseConfig enforces all hardening fuses and documents RunAs
   assert.strictEqual(cfg[FuseV1Options.EnableEmbeddedAsarIntegrityValidation], true);
   assert.strictEqual(cfg[FuseV1Options.OnlyLoadAppFromAsar], true);
   assert.strictEqual(cfg[FuseV1Options.EnableCookieEncryption], true);
-  // Intentional invariant while fuin-host uses ELECTRON_RUN_AS_NODE=1
-  assert.strictEqual(cfg[FuseV1Options.RunAsNode], true);
+  // Permanently disabled now that standalone Rust fuin-native-host binary is used
+  assert.strictEqual(cfg[FuseV1Options.RunAsNode], false);
 });
 
 check('2. build/afterPack.js flips fuses BEFORE macOS ad-hoc codesign', () => {

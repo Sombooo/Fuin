@@ -19,7 +19,7 @@ async function checkHostHandshake(force = false) {
   }
   const res = await askFuin({
     type: 'handshake',
-    clientVersion: chrome.runtime?.getManifest?.()?.version || '1.0.4',
+    clientVersion: chrome.runtime?.getManifest?.()?.version || '1.0.6',
     protocolVersion: PROTOCOL_VERSION
   });
   if (res && res.ok) {

@@ -33,6 +33,10 @@
   if (!detector && typeof require === 'function') detector = require('./detector');
   if (!csv && typeof require === 'function') csv = require('./csvImporter');
   if (!json && typeof require === 'function') json = require('./jsonImporter');
+  var onePux = null;
+  if (typeof module === 'object' && module.exports && typeof require === 'function') {
+    try { onePux = require('./onePuxImporter'); } catch (_) { onePux = null; }
+  }
 
   /**
    * Import credentials directly from raw text, auto-detecting format and serialization.
@@ -108,11 +112,14 @@
     importFromText: importFromText,
     importCSV: csv ? csv.importCSV : null,
     importJSON: json ? json.importJSON : null,
+    importOnePuxBuffer: onePux ? onePux.importOnePuxBuffer : null,
+    parseOnePuxExportData: onePux ? onePux.parseOnePuxExportData : null,
     importEntries: importEntries,
 
     // Submodules
     detector: detector,
     csv: csv,
-    json: json
+    json: json,
+    onePux: onePux
   };
 }));

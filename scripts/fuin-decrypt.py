@@ -227,6 +227,8 @@ def _aes256gcm_openssl_decrypt(key: bytes, iv: bytes, ciphertext: bytes, tag: by
     ctx = lib.EVP_CIPHER_CTX_new()
     if not ctx:
         raise RuntimeError("EVP_CIPHER_CTX_new failed")
+    pt_buf = None
+    fin_buf = None
     try:
         if lib.EVP_DecryptInit_ex(ctx, lib.EVP_aes_256_gcm(), None, None, None) != 1:
             raise RuntimeError("EVP_DecryptInit_ex failed")
@@ -257,6 +259,10 @@ def _aes256gcm_openssl_decrypt(key: bytes, iv: bytes, ciphertext: bytes, tag: by
             raise ValueError("AES-256-GCM authentication failed (wrong password or corrupted data)")
         return pt_buf.raw[:pt_len] + fin_buf.raw[: out_len.value]
     finally:
+        if pt_buf is not None:
+            ctypes.memset(pt_buf, 0, len(pt_buf))
+        if fin_buf is not None:
+            ctypes.memset(fin_buf, 0, len(fin_buf))
         lib.EVP_CIPHER_CTX_free(ctx)
 
 
@@ -529,6 +535,63 @@ def generate_totp(secret_b32: str, timestamp_sec: int, digits: int = 8, period: 
     return str(code_int % (10 ** digits)).zfill(digits)
 
 
+# ── KeePass KeyFile v2.0 (.keyx) Support ────────────────────────────────────
+
+MAX_KEYFILE_BYTES = 65536
+KEYFILE_SECRET_PREFIX = "fuin-kf1:"
+KEYFILE_HMAC_DOMAIN = b"fuin-keyfile-v1:"
+
+
+def parse_keyfile_bytes(raw: bytes) -> bytes:
+    """Parse KeePass XML v2.0 (.keyx), v1.0 (.key), raw 32B, 64-hex, or legacy hashed keyfile."""
+    import re
+    if not raw:
+        raise ValueError("Keyfile is empty")
+    if len(raw) > MAX_KEYFILE_BYTES:
+        raise ValueError(f"Keyfile exceeds {MAX_KEYFILE_BYTES} byte limit")
+    if len(raw) == 32:
+        return bytes(raw)
+
+    text = raw.decode("utf-8", errors="replace").lstrip("\ufeff").strip()
+    if text.startswith("<") and re.search(r"<!\s*(DOCTYPE|ENTITY)\b", text, re.IGNORECASE):
+        raise ValueError("Unsafe XML declaration rejected in keyfile (XXE protection)")
+    if text.startswith("<") and re.search(r"<KeyFile\b", text, re.IGNORECASE):
+        v_match = re.search(r"<Version(?:\s[^>]*)?>([\s\S]*?)</Version>", text, re.IGNORECASE)
+        version = v_match.group(1).strip() if v_match else ""
+        d_match = re.search(r"<Data(\s[^>]*)?>([\s\S]*?)</Data>", text, re.IGNORECASE)
+        if not d_match:
+            raise ValueError("Malformed XML keyfile: missing <Data>")
+        attrs = d_match.group(1) or ""
+        body = re.sub(r"\s+", "", d_match.group(2))
+        if version.startswith("2"):
+            h_match = re.search(r'\bHash\s*=\s*["\']([0-9a-fA-F]{8})["\']', attrs, re.IGNORECASE)
+            if not h_match or not re.fullmatch(r"[0-9a-fA-F]{64}", body):
+                raise ValueError("Malformed .keyx (v2.0) keyfile")
+            key_bytes = bytes.fromhex(body)
+            actual = hashlib.sha256(key_bytes).digest()[:4].hex().upper()
+            if not hmac.compare_digest(actual, h_match.group(1).upper()):
+                raise ValueError("Corrupted .keyx file: SHA-256 Hash mismatch")
+            return key_bytes
+        if version.startswith("1") or (not version and body):
+            if len(body) % 4 != 0 or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", body):
+                raise ValueError("Invalid base64 <Data> in keyfile")
+            key_bytes = base64.b64decode(body)
+            if len(key_bytes) != 32:
+                raise ValueError("XML v1.0 keyfile must decode to 32 bytes")
+            return key_bytes
+        raise ValueError(f"Unsupported XML keyfile version: {version or 'unknown'}")
+    if re.fullmatch(r"[0-9a-fA-F]{64}", text):
+        return bytes.fromhex(text)
+    return hashlib.sha256(raw).digest()
+
+
+def combine_master_and_keyfile(password: str, key_bytes: bytes) -> str:
+    if len(key_bytes) != 32:
+        raise ValueError("Keyfile bytes must be exactly 32 bytes")
+    mac = hmac.new(key_bytes, KEYFILE_HMAC_DOMAIN + password.encode("utf-8"), hashlib.sha256).hexdigest()
+    return KEYFILE_SECRET_PREFIX + mac
+
+
 # ── Fuin Container Parser & Decryptor ────────────────────────────────────────
 
 def extract_ciphertext_and_kdf(raw_text: str) -> tuple[str, str | None]:
@@ -560,11 +623,109 @@ def extract_ciphertext_and_kdf(raw_text: str) -> tuple[str, str | None]:
     return ciphertext, kdf
 
 
-def decrypt_fuin_payload(raw_text: str, password: str, kdf_override: str | None = None) -> dict:
+V2_FORMAT_ID = "fuin-vault-v2"
+V2_MIN_M, V2_MAX_M = 65536, 1048576
+V2_MIN_T, V2_MAX_T = 3, 20
+V2_MIN_P, V2_MAX_P = 1, 8
+
+
+def is_vault_v2_object(obj) -> bool:
+    return isinstance(obj, dict) and obj.get("format") == V2_FORMAT_ID and obj.get("version") == 2
+
+
+def build_v2_aad(kdf: dict, keyfile: bool) -> bytes:
+    salt_b64 = base64.b64encode(base64.b64decode(kdf["salt"], validate=True)).decode("ascii")
+    return f"FUIN-VAULT-V2|argon2id|m={kdf['m']}|t={kdf['t']}|p={kdf['p']}|kf={1 if keyfile else 0}|salt={salt_b64}".encode("utf-8")
+
+
+def _decode_strict_b64(val, expected_len: int | None, label: str) -> bytes:
+    if not isinstance(val, str) or not val:
+        raise ValueError(f"Invalid base64 for {label}")
+    raw = base64.b64decode(val, validate=True)
+    if expected_len is not None and len(raw) != expected_len:
+        raise ValueError(f"Invalid byte length for {label}: {len(raw)} (expected {expected_len})")
+    if base64.b64encode(raw).decode("ascii") != val:
+        raise ValueError(f"Non-canonical base64 for {label}")
+    return raw
+
+
+def decrypt_vault_v2_object(env: dict, effective_password: str, has_keyfile: bool) -> dict:
+    kdf = env.get("kdf")
+    if not isinstance(kdf, dict) or kdf.get("alg") != "argon2id":
+        raise ValueError("Unsupported Vault v2 KDF algorithm")
+    m, t, p = kdf.get("m"), kdf.get("t"), kdf.get("p")
+    if isinstance(m, bool) or not isinstance(m, int) or not (V2_MIN_M <= m <= V2_MAX_M):
+        raise ValueError(f"Invalid Vault v2 Argon2id memoryCost: {m}")
+    if isinstance(t, bool) or not isinstance(t, int) or not (V2_MIN_T <= t <= V2_MAX_T):
+        raise ValueError(f"Invalid Vault v2 Argon2id timeCost: {t}")
+    if isinstance(p, bool) or not isinstance(p, int) or not (V2_MIN_P <= p <= V2_MAX_P):
+        raise ValueError(f"Invalid Vault v2 Argon2id parallelism: {p}")
+    salt = _decode_strict_b64(kdf.get("salt"), 32, "kdf.salt")
+    keyfile_flag = env.get("keyfile")
+    if not isinstance(keyfile_flag, bool):
+        raise ValueError("Invalid Vault v2 keyfile flag")
+    if keyfile_flag and not has_keyfile:
+        raise ValueError("This Vault v2 file requires --keyfile (.keyx)")
+
+    aad = build_v2_aad(kdf, keyfile_flag)
+    wrap = env.get("wrap")
+    payload = env.get("payload")
+    if not isinstance(wrap, dict) or not isinstance(payload, dict):
+        raise ValueError("Missing wrap or payload block in Vault v2 envelope")
+    wrap_iv = _decode_strict_b64(wrap.get("iv"), 12, "wrap.iv")
+    wrap_tag = _decode_strict_b64(wrap.get("tag"), 16, "wrap.tag")
+    wrap_ct = _decode_strict_b64(wrap.get("ct"), 32, "wrap.ct")
+    pl_iv = _decode_strict_b64(payload.get("iv"), 12, "payload.iv")
+    pl_tag = _decode_strict_b64(payload.get("tag"), 16, "payload.tag")
+    pl_ct = _decode_strict_b64(payload.get("ct"), None, "payload.ct")
+    if len(pl_ct) == 0:
+        raise ValueError("Empty Vault v2 payload ciphertext")
+
+    pw_buf = bytearray(effective_password.encode("utf-8"))
+    kek_buf = bytearray()
+    dek_buf = bytearray()
+    pt_buf = bytearray()
+    try:
+        kek_buf = bytearray(derive_argon2id(bytes(pw_buf), salt, m, t, p, 32))
+        dek_buf = bytearray(aes256gcm_decrypt(bytes(kek_buf), wrap_iv, wrap_ct, wrap_tag, aad))
+        pt_buf = bytearray(aes256gcm_decrypt(bytes(dek_buf), pl_iv, pl_ct, pl_tag, aad))
+        return json.loads(pt_buf.decode("utf-8"))
+    finally:
+        for b in (pw_buf, kek_buf, dek_buf, pt_buf):
+            for i in range(len(b)):
+                b[i] = 0
+
+
+def decrypt_fuin_payload(
+    raw_text: str,
+    password: str,
+    kdf_override: str | None = None,
+    keyfile_bytes: bytes | None = None,
+) -> dict:
     if len(raw_text) > MAX_INPUT_BYTES:
         raise ValueError("Input payload exceeds maximum allowed size (50 MiB)")
     if not password or len(password) > 1024:
         raise ValueError("Invalid password")
+    effective_password = password
+    if keyfile_bytes is not None:
+        key_32 = parse_keyfile_bytes(keyfile_bytes)
+        effective_password = combine_master_and_keyfile(password, key_32)
+
+    trimmed = raw_text.strip()
+    if trimmed.startswith("{"):
+        try:
+            parsed_top = json.loads(trimmed)
+        except json.JSONDecodeError:
+            parsed_top = None
+        if is_vault_v2_object(parsed_top):
+            return decrypt_vault_v2_object(parsed_top, effective_password, keyfile_bytes is not None)
+        if isinstance(parsed_top, dict) and isinstance(parsed_top.get("ciphertext"), str) and parsed_top["ciphertext"].strip().startswith("{"):
+            try:
+                inner_v2 = json.loads(parsed_top["ciphertext"].strip())
+            except json.JSONDecodeError:
+                inner_v2 = None
+            if is_vault_v2_object(inner_v2):
+                return decrypt_vault_v2_object(inner_v2, effective_password, keyfile_bytes is not None)
 
     ciphertext_b64, envelope_kdf = extract_ciphertext_and_kdf(raw_text)
     selected_profile = kdf_override or envelope_kdf or "argon2id-128m-4t-1p"
@@ -581,7 +742,7 @@ def decrypt_fuin_payload(raw_text: str, password: str, kdf_override: str | None 
     ct = packet[60:]
 
     memory_kib, iterations, parallelism = KDF_PROFILES[selected_profile]
-    pw_buf = bytearray(password.encode("utf-8"))
+    pw_buf = bytearray(effective_password.encode("utf-8"))
     key_buf = bytearray()
     pt_buf = bytearray()
     try:
@@ -711,6 +872,61 @@ def run_self_test() -> int:
 
     check("RFC 6238 Appendix B TOTP (all 18 vectors: SHA-1/SHA-256/SHA-512)", _check_rfc6238)
 
+    # 4. KeePass .keyx v2.0 Parser & Vault Key Mixing
+    def _check_keyx():
+        sample_key = bytes.fromhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+        sample_hint = hashlib.sha256(sample_key).digest()[:4].hex().upper()
+        sample_xml = (
+            f'<?xml version="1.0" encoding="utf-8"?><KeyFile><Meta><Version>2.0</Version></Meta>'
+            f'<Key><Data Hash="{sample_hint}">{sample_key.hex().upper()}</Data></Key></KeyFile>'
+        ).encode("utf-8")
+        assert parse_keyfile_bytes(sample_xml) == sample_key
+        mixed = combine_master_and_keyfile("test-password", sample_key)
+        expected_mac = hmac.new(sample_key, b"fuin-keyfile-v1:test-password", hashlib.sha256).hexdigest()
+        assert mixed == "fuin-kf1:" + expected_mac
+        try:
+            parse_keyfile_bytes(sample_xml.replace(sample_hint.encode(), b"DEADBEEF"))
+            raise AssertionError("Corrupted .keyx Hash was accepted!")
+        except ValueError:
+            pass
+        try:
+            parse_keyfile_bytes(b'<!DOCTYPE foo [<!ENTITY xxe "bad">]><KeyFile/>')
+            raise AssertionError("XXE keyfile was accepted!")
+        except ValueError:
+            pass
+
+    check("KeePass .keyx v2.0 parser, Hash integrity, XXE guard & key mixing", _check_keyx)
+
+    # 5. Vault Format v2 AAD-bound KEK/DEK envelope round-trip & tamper rejection
+    def _check_v2_envelope():
+        salt = bytes(range(32))
+        salt_b64 = base64.b64encode(salt).decode("ascii")
+        kdf = {"alg": "argon2id", "m": 65536, "t": 3, "p": 1, "salt": salt_b64}
+        aad = build_v2_aad(kdf, False)
+        assert aad.decode("utf-8") == f"FUIN-VAULT-V2|argon2id|m=65536|t=3|p=1|kf=0|salt={salt_b64}"
+        kek = bytes([0x11]) * 32
+        dek = bytes([0x22]) * 32
+        w_iv, p_iv = bytes([0x33]) * 12, bytes([0x44]) * 12
+        w_ct, w_tag = aes256gcm_encrypt(kek, w_iv, dek, aad)
+        pt = b'{"type":"fuin/vault","entries":[]}'
+        p_ct, p_tag = aes256gcm_encrypt(dek, p_iv, pt, aad)
+        # Verify decryption succeeds with exact AAD and fails if m/t/p/kf changes
+        assert aes256gcm_decrypt(kek, w_iv, w_ct, w_tag, aad) == dek
+        assert aes256gcm_decrypt(dek, p_iv, p_ct, p_tag, aad) == pt
+        bad_aad = build_v2_aad({**kdf, "t": 4}, False)
+        try:
+            aes256gcm_decrypt(kek, w_iv, w_ct, w_tag, bad_aad)
+            raise AssertionError("Tampered V2 AAD accepted on wrap!")
+        except ValueError:
+            pass
+        try:
+            aes256gcm_decrypt(dek, p_iv, p_ct, p_tag, bad_aad)
+            raise AssertionError("Tampered V2 AAD accepted on payload!")
+        except ValueError:
+            pass
+
+    check("Vault Format v2 canonical AAD binding & wrap/payload tamper rejection", _check_v2_envelope)
+
     print(f"\nPYTHON SELF-TEST SUMMARY: {passed} PASSED, {failed} FAILED")
     return 0 if failed == 0 else 1
 
@@ -732,6 +948,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Standalone Fuin Vault Decryptor & RFC/NIST KAT Verifier")
     parser.add_argument("file", nargs="?", help="Path to fuin.enc, backups/*.bak, or .fuin backup file")
     parser.add_argument("--kdf", choices=sorted(KDF_PROFILES.keys()), help="Override KDF profile")
+    parser.add_argument("--keyfile", "-k", help="Optional KeePass .keyx / .key keyfile for 2FA-protected vaults")
     parser.add_argument("--out", "-o", help="Write decrypted JSON to file (0600 on POSIX)")
     parser.add_argument("--password-stdin", action="store_true", help="Read master password from stdin")
     parser.add_argument("--self-test", action="store_true", help="Verify RFC 9106, NIST SP 800-38D, and RFC 6238 KAT vectors")
@@ -749,15 +966,51 @@ def main() -> int:
     if not args.file:
         parser.error("Provide a vault file path, --self-test, or --check-fast-backend")
 
-    if not os.path.isfile(args.file):
-        print(f"Error: File not found: {args.file}", file=sys.stderr)
+    try:
+        in_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        in_fd = os.open(args.file, in_flags)
+    except OSError:
+        print(f"Error: File not found or invalid path (symlinks rejected): {args.file}", file=sys.stderr)
         return 1
-    if os.path.getsize(args.file) > MAX_INPUT_BYTES:
-        print("Error: File exceeds maximum allowed size (50 MiB)", file=sys.stderr)
-        return 1
+    try:
+        import stat as _stat
+        in_st = os.fstat(in_fd)
+        if not _stat.S_ISREG(in_st.st_mode):
+            print("Error: Input path must be a regular file", file=sys.stderr)
+            return 1
+        if in_st.st_size > MAX_INPUT_BYTES:
+            print("Error: File exceeds maximum allowed size (50 MiB)", file=sys.stderr)
+            return 1
+        with os.fdopen(in_fd, "r", encoding="utf-8") as fh:
+            in_fd = -1
+            raw_text = fh.read()
+    finally:
+        if in_fd != -1:
+            os.close(in_fd)
 
-    with open(args.file, "r", encoding="utf-8") as fh:
-        raw_text = fh.read()
+    keyfile_bytes = None
+    if args.keyfile:
+        try:
+            open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(args.keyfile, open_flags)
+        except OSError:
+            print(f"Error: Invalid keyfile path (symlinks rejected): {args.keyfile}", file=sys.stderr)
+            return 1
+        try:
+            import stat as _stat
+            st = os.fstat(fd)
+            if not _stat.S_ISREG(st.st_mode) or st.st_size > MAX_KEYFILE_BYTES:
+                print(f"Error: Keyfile invalid or exceeds {MAX_KEYFILE_BYTES} byte limit", file=sys.stderr)
+                return 1
+            with os.fdopen(fd, "rb") as kf:
+                fd = -1
+                keyfile_bytes = kf.read(MAX_KEYFILE_BYTES + 1)
+        finally:
+            if fd != -1:
+                os.close(fd)
+        if len(keyfile_bytes) > MAX_KEYFILE_BYTES:
+            print(f"Error: Keyfile exceeds {MAX_KEYFILE_BYTES} byte limit", file=sys.stderr)
+            return 1
 
     if args.password_stdin:
         password = sys.stdin.read().rstrip("\r\n")
@@ -768,7 +1021,7 @@ def main() -> int:
         password = getpass.getpass("Fuin master password: ")
 
     try:
-        vault = decrypt_fuin_payload(raw_text, password, kdf_override=args.kdf)
+        vault = decrypt_fuin_payload(raw_text, password, kdf_override=args.kdf, keyfile_bytes=keyfile_bytes)
     except Exception as exc:
         print(f"Decryption failed: {exc}", file=sys.stderr)
         return 1

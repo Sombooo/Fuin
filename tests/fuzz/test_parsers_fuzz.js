@@ -10,6 +10,7 @@
 
 const assert = require('assert');
 const path = require('path');
+const fc = require('fast-check');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -18,6 +19,7 @@ const jsonImporter = require(path.join(REPO_ROOT, 'services/importers/jsonImport
 const detector = require(path.join(REPO_ROOT, 'services/importers/detector.js'));
 const kdbxService = require(path.join(REPO_ROOT, 'services/importers/kdbxService.js'));
 const totpEngine = require(path.join(REPO_ROOT, 'services/totpEngine.js'));
+const vaultFormatV2 = require(path.join(REPO_ROOT, 'services/vaultFormatV2.js'));
 const syncPayload = require(path.join(REPO_ROOT, 'sync-v2-payload.js'));
 const syncTransport = require(path.join(REPO_ROOT, 'sync-v2-transport.js'));
 
@@ -184,6 +186,48 @@ async function runFuzzTarget(name, fn) {
     const clean = syncPayload.sanitizeForCBOR(pollutedObj);
     assert.strictEqual(({}).polluted, undefined);
     assert.strictEqual(Object.prototype.hasOwnProperty.call(clean, '__proto__'), false);
+  });
+
+  await runFuzzTarget('5. Property-based fuzzing with fast-check (Vault v2, CSV/JSON/Detector, TOTP, Sync V2)', () => {
+    fc.assert(
+      fc.property(fc.uint8Array({ maxLength: 512 }), (arr) => {
+        const raw = Buffer.from(arr).toString('utf8');
+        const isV2 = vaultFormatV2.isVaultV2Envelope(raw);
+        assert.strictEqual(typeof isV2, 'boolean');
+        try {
+          vaultFormatV2.parseVaultV2Envelope(raw);
+        } catch {
+          // Malformed Vault v2 envelopes must fail closed cleanly
+        }
+      }),
+      { numRuns: 100, seed: 20261216 }
+    );
+
+    fc.assert(
+      fc.property(fc.string({ maxLength: 400 }), (raw) => {
+        try { detector.detectFormat(raw); } catch {}
+        try { csvImporter.importCSV(raw); } catch {}
+        try { jsonImporter.importJSON(raw); } catch {}
+        try { totpEngine.parseOtpAuthUri(raw); } catch {}
+        try { totpEngine.base32Decode(raw, { loose: false }); } catch {}
+        try { syncTransport.base45Decode(raw); } catch {}
+        try { syncTransport.parseQRChunkString(raw); } catch {}
+        assert.strictEqual(({}).polluted, undefined);
+      }),
+      { numRuns: 100, seed: 20261216 }
+    );
+
+    fc.assert(
+      fc.property(fc.uint8Array({ maxLength: 256 }), (arr) => {
+        try {
+          syncPayload.parseSyncPayload(Buffer.from(arr));
+        } catch {
+          // Malformed CBOR sync payloads must fail closed cleanly
+        }
+        assert.strictEqual(({}).polluted, undefined);
+      }),
+      { numRuns: 100, seed: 20261216 }
+    );
   });
 
   console.log('\n═══════════════════════════════════════════════════════════════════');

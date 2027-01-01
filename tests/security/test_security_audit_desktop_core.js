@@ -110,7 +110,10 @@ function loadIsolatedMain(tmpRoot, testPubKeys = null) {
           }
         },
         ipcMain: {
-          handle: (ch, fn) => { mainHandlers[ch] = fn; },
+          handle: (ch, fn) => {
+            const trustedEv = { senderFrame: { url: require('url').pathToFileURL(path.join(__dirname, '..', '..', 'renderer', 'index.html')).href } };
+            mainHandlers[ch] = (ev, ...args) => fn(ev == null ? trustedEv : ev, ...args);
+          },
           on: () => {}
         },
         dialog: {},
@@ -301,7 +304,10 @@ function sendHttpPost(port, urlPath, bodyObjOrStr, extraHeaders = {}) {
       mldsa65PublicKeyPem: updKp.mldsa65PublicKeyPem
     };
     const updEnv = loadIsolatedMain(path.join(tmpRoot, 'updater'), updPubKeys);
-    const mockEvent = { sender: { send: () => {} } };
+    const mockEvent = {
+      sender: { send: () => {} },
+      senderFrame: { url: require('url').pathToFileURL(path.join(__dirname, '..', '..', 'renderer', 'index.html')).href },
+    };
     const updChecksumUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0/SHA256SUMS.txt';
     const updChecksumSigUrl = 'https://github.com/Sombooo/Fuin/releases/download/v1.0.0/SHA256SUMS.txt.sig';
 

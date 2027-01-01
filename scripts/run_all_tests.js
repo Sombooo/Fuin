@@ -23,6 +23,8 @@ const DOMAIN_SUITES = [
   { domain: 'crypto', file: 'tests/crypto/test_totp_engine.js', fast: true },
   { domain: 'crypto', file: 'tests/crypto/test_memory_and_custom_fields.js', fast: true },
   { domain: 'crypto', file: 'tests/crypto/test_kdbx_and_vault_format.js', fast: false },
+  { domain: 'crypto', file: 'tests/crypto/test_keyfile_and_kdbx_keyx.js', fast: true },
+  { domain: 'crypto', file: 'tests/crypto/test_encrypted_attachments.js', fast: true },
   { domain: 'crypto', file: 'tests/crypto/test_rfc_nist_kat_and_python_interop.js', fast: false },
 
   // storage
@@ -43,12 +45,14 @@ const DOMAIN_SUITES = [
   // importers
   { domain: 'importers', file: 'tests/importers/test_importers.js', fast: true },
   { domain: 'importers', file: 'tests/importers/test_importers_adversarial.js', fast: true },
+  { domain: 'importers', file: 'tests/importers/test_onepux_and_apple_importers.js', fast: true },
 
   // extensions & host integrations
   { domain: 'extensions', file: 'tests/extensions/test_autofill_heuristics_and_shortcuts.js', fast: true },
   { domain: 'extensions', file: 'tests/extensions/test_browser_extension_security_deep.js', fast: true },
   { domain: 'extensions', file: 'tests/extensions/test_browser_extension_remediations.js', fast: true },
   { domain: 'extensions', file: 'tests/extensions/test_native_host_and_storage.js', fast: true },
+  { domain: 'extensions', file: 'tests/extensions/test_native_host_rust_binary.js', fast: true },
   { domain: 'extensions', file: 'tests/extensions/test_ssh_agent.js', fast: false },
   { domain: 'extensions', file: 'tests/extensions/test_passkey_webauthn.js', fast: true },
 
@@ -65,6 +69,9 @@ const DOMAIN_SUITES = [
   { domain: 'security', file: 'tests/security/test_snapshot_native_host_and_reveal.js', fast: true },
   { domain: 'security', file: 'tests/security/test_domain_isolation_and_extension_remediations.js', fast: true },
   { domain: 'security', file: 'tests/security/test_electron_fuses_and_modular_main.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_touchid_error_handling.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_vault_v2_and_zero_renderer_master.js', fast: true },
+  { domain: 'security', file: 'tests/security/test_dom_xss_hardening.js', fast: true },
 
   // ui & resilience
   { domain: 'ui', file: 'tests/ui/test_reprompt_history_and_emergency_kit.js', fast: true },

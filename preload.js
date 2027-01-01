@@ -22,6 +22,21 @@ contextBridge.exposeInMainWorld('kekkai', {
   safeCompare:         (a, b)           => ipcRenderer.invoke('safe-compare', { a, b }),
   zxcvbn:              (pw)             => ipcRenderer.invoke('zxcvbn', pw),
   cryptoInfo:          ()               => ipcRenderer.invoke('crypto-info'),
+
+  // Vault Format v2 Main-Process Session DEK & Argon2id Calibration
+  vaultSessionHasDek:  ()               => ipcRenderer.invoke('vault-session-has-dek'),
+  vaultSessionCreate:  (opts)           => ipcRenderer.invoke('vault-session-create', opts),
+  vaultSessionSave:    (data)           => ipcRenderer.invoke('vault-session-save', { data }),
+  vaultVerifyMaster:   (password)       => ipcRenderer.invoke('vault-verify-master', { password }),
+  vaultChangeMasterPw: (opts)           => ipcRenderer.invoke('vault-change-master-pw', opts),
+  vaultKdfInfo:        ()               => ipcRenderer.invoke('vault-kdf-info'),
+  vaultKdfCalibrate:   (targetMs)       => ipcRenderer.invoke('vault-kdf-calibrate', { targetMs }),
+  vaultKdfApply:       (opts)           => ipcRenderer.invoke('vault-kdf-apply', opts),
+  vaultSaveTouchIdActive: (currentPassword) => ipcRenderer.invoke('vault-save-touchid-active', { currentPassword }),
+  vaultExportEncrypted: (opts)          => ipcRenderer.invoke('vault-export-encrypted', opts),
+  vaultDecryptActiveBlob: (b64, password) => ipcRenderer.invoke('vault-decrypt-active-blob', { b64, password }),
+  vaultSaveRecoveryActive: (opts)       => ipcRenderer.invoke('vault-save-recovery-active', opts),
+  vaultVerifyRecoveryKitActive: (opts)  => ipcRenderer.invoke('vault-verify-recovery-kit-active', opts),
   // V2: Sync Password is separate from Vault Password (Full Vault Snapshot Only)
   openSyncWindowV2:    (syncPw, entries) => ipcRenderer.invoke('open-sync-window', { syncPassword: syncPw, entries }),
   clearSyncKey:        ()               => ipcRenderer.invoke('clear-sync-key'),
@@ -92,10 +107,23 @@ contextBridge.exposeInMainWorld('kekkai', {
 
   exportFile:          (opts)           => ipcRenderer.invoke('export-file', opts),
   importFile:          (opts)           => ipcRenderer.invoke('import-file', opts),
+  importOnePuxFile:    ()               => ipcRenderer.invoke('import-1pux-file'),
   selectKdbxImportFile:()               => ipcRenderer.invoke('kdbx-select-import-file'),
+  selectKdbxKeyfile:   ()               => ipcRenderer.invoke('kdbx-select-keyfile'),
+  clearKdbxKeyfile:    ()               => ipcRenderer.invoke('kdbx-clear-keyfile'),
+  generateAndSaveKeyfile: (opts)        => ipcRenderer.invoke('keyfile-generate-and-save', opts),
   decryptSelectedKdbx: (password)       => ipcRenderer.invoke('kdbx-decrypt-selected', { password }),
   clearPendingKdbxImport: ()            => ipcRenderer.invoke('kdbx-clear-pending-import'),
   exportKdbxFile:      (opts)           => ipcRenderer.invoke('export-kdbx-file', opts),
+  pickAttachmentFile:  ()               => ipcRenderer.invoke('attachment-pick-file'),
+  saveAttachmentFile:  (opts)           => ipcRenderer.invoke('attachment-save-file', opts),
+
+  // Optional Fuin Vault KeyFile (.keyx) 2FA
+  vaultKeyfileStatus:  ()               => ipcRenderer.invoke('vault-keyfile-status'),
+  vaultKeyfileSelect:  ()               => ipcRenderer.invoke('vault-keyfile-select'),
+  vaultKeyfileClearSelection: ()        => ipcRenderer.invoke('vault-keyfile-clear-selection'),
+  vaultKeyfileEnable:  (opts)           => ipcRenderer.invoke('vault-keyfile-enable', opts),
+  vaultKeyfileDisable: (opts)           => ipcRenderer.invoke('vault-keyfile-disable', opts),
 
   // SSH Keys & Local SSH Agent
   sshGenerateKey:      (opts)           => ipcRenderer.invoke('ssh-generate-key', opts),

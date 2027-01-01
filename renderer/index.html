@@ -60,6 +60,16 @@
         <button class="eye-btn" id="btnEyeMaster" aria-label="Şifreyi göster/gizle">●</button>
       </div>
     </div>
+    <div id="lockKeyfileWrap" style="display:none; margin-top:10px;">
+      <div class="field-label">
+        <span data-i18n="lockKeyfileLabel">Anahtar Dosyası (.keyx)</span>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button class="btn-io" id="btnLockSelectKeyfile" data-i18n="btnSelectKeyfile" style="flex:1; justify-content:center;">.keyx Dosyası Seç</button>
+        <button class="btn-io" id="btnLockClearKeyfile" data-i18n="btnClearKeyfile" style="display:none; padding:0 12px;">Temizle</button>
+      </div>
+      <div id="lockKeyfileSelected" style="display:none; margin-top:4px; font-size:11px; color:var(--ac); font-family:var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+    </div>
     <div class="lock-loading" id="lockLoading">
       <span id="lockLoadingText" data-i18n="lockVerifying">doğrulanıyor...</span>
       <div class="lock-progress"><div class="lock-progress-bar"></div></div>
@@ -227,7 +237,7 @@
           <div class="ws-head">
             <div>
               <div class="main-title ws-title" data-i18n="ioTitle">DIŞA / İÇE AKTAR</div>
-              <div class="ws-sub" data-i18n="ioSubtitle">Şifreli .fuin yedeği oluşturun veya KeePass (.kdbx), Bitwarden, Proton Pass, 1Password ve Chrome verilerini aktarın.</div>
+              <div class="ws-sub" data-i18n="ioSubtitle">Şifreli .fuin yedeği oluşturun veya KeePass (.kdbx), Bitwarden, Proton Pass, 1Password (.1pux / CSV), Apple Passwords ve Chrome verilerini aktarın.</div>
             </div>
           </div>
           <div class="io-grid">
@@ -252,6 +262,12 @@
                 <button class="btn-io" id="btnExportKdbx" data-i18n="ioExportKdbxBtn">KDBX İndir</button>
                 <button class="btn-io" id="btnImportKdbx" data-i18n="ioImportKdbxBtn">KDBX Seç</button>
               </div>
+              <div style="display:flex; gap:6px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+                <button class="btn-io" id="btnKdbxSelectKeyfile" data-i18n="kdbxSelectKeyfileBtn" style="font-size:11px; padding:5px 10px;">.keyx Seç (Opsiyonel)</button>
+                <button class="btn-io" id="btnKdbxGenKeyfile" data-i18n="kdbxGenKeyfileBtn" style="font-size:11px; padding:5px 10px;">.keyx Oluştur</button>
+                <span id="kdbxKeyfileStatus" style="display:none; font-size:11px; color:var(--ac); font-family:var(--mono);"></span>
+                <button class="btn-io" id="btnKdbxClearKeyfile" aria-label="Clear" data-i18n-title="btnClearKeyfile" style="display:none; font-size:11px; padding:4px 8px;">✕</button>
+              </div>
             </div>
             <div class="io-card io-card-full">
               <div class="io-title">
@@ -259,13 +275,15 @@
                 <span class="pill-row">
                   <span class="atelier-pill pill-mu">Bitwarden</span>
                   <span class="atelier-pill pill-mu">Proton Pass</span>
-                  <span class="atelier-pill pill-mu">1Password</span>
+                  <span class="atelier-pill pill-mu">1Password (.1pux)</span>
+                  <span class="atelier-pill pill-mu">Apple Passwords</span>
                   <span class="atelier-pill pill-mu">Chrome CSV</span>
                   <span class="atelier-pill pill-mu">LastPass</span>
                 </span>
               </div>
               <div class="io-sub" data-i18n="ioCardPlainSub">Diğer şifre yöneticilerinden tek seferde geçiş yapın veya düz metin yedeği oluşturun.</div>
               <div class="io-actions">
+                <button class="btn-io" id="btnImport1pux" data-i18n="ioImport1puxBtn">.1pux Seç</button>
                 <button class="btn-io" id="btnImportJSON" data-i18n="ioImportJsonBtn">JSON Seç</button>
                 <button class="btn-io" id="btnImportCSV" data-i18n="ioImportCsvBtn">CSV Seç</button>
                 <button class="btn-io" id="btnExportJSON" data-i18n="ioExportJsonBtn">JSON İndir</button>
@@ -370,6 +388,47 @@
                 <input type="checkbox" id="touchIdSettingToggle">
                 <span class="slider"></span>
               </label>
+            </div>
+          </div>
+
+          <div class="io-card" id="vaultKeyfileSettingCard">
+            <div class="settings-card-head-group">
+              <div class="io-title settings-card-title">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+                <span data-i18n="settingKeyfileTitle">Anahtar Dosyası (.keyx 2FA)</span>
+                <span class="atelier-pill pill-mu" id="vaultKeyfileBadge" data-i18n="keyfileBadgeOff">KAPALI</span>
+              </div>
+              <div class="io-sub" data-i18n="settingKeyfileSub">Kasanızı ana şifreye ek olarak fiziksel bir .keyx anahtar dosyasıyla koruyun. Etkinleştirildiğinde Touch ID güvenlik nedeniyle kapatılır.</div>
+            </div>
+            <div class="settings-action-bar two-col" id="vaultKeyfileActionsOff">
+              <button class="btn-io" id="btnKeyfileEnableGenerate" data-i18n="btnKeyfileGenerateEnable">Yeni .keyx Oluştur ve Aç</button>
+              <button class="btn-io" id="btnKeyfileEnableExisting" data-i18n="btnKeyfileExistingEnable">Mevcut .keyx Seç ve Aç</button>
+            </div>
+            <div class="settings-action-bar" id="vaultKeyfileActionsOn" style="display:none;">
+              <button class="btn-io" id="btnKeyfileDisable" data-i18n="btnKeyfileDisable">Anahtar Dosyası Korumasını Kapat</button>
+            </div>
+          </div>
+
+          <!-- Argon2id Target Duration Calibration Card -->
+          <div class="io-card" id="kdfSettingCard">
+            <div class="settings-card-head-group">
+              <div class="settings-card-header">
+                <div class="io-title settings-card-title">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ac)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  <span data-i18n="settingKdfTitle">Argon2id Süre Ayarı (KDF)</span>
+                </div>
+                <span class="atelier-pill pill-mu" id="kdfCurrentBadge">v2 · 128 MB · t=4</span>
+              </div>
+              <div class="io-sub" data-i18n="settingKdfSub">KeePass benzeri hedef süreye göre (0.5–10 sn) bu cihaz için Argon2id bellek (m), tur (t) ve paralellik (p) değerlerini otomatik kalibre edin.</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:12px; margin-top:10px;">
+              <input type="range" id="kdfTargetSec" min="0.5" max="10" step="0.5" value="1" style="flex:1; accent-color:var(--ac);">
+              <span id="kdfTargetSecLabel" style="min-width:52px; text-align:right; font-family:var(--mono); font-size:12px; color:var(--tx);">1.0 sn</span>
+            </div>
+            <div id="kdfCalibratedPreview" style="display:none; margin-top:8px; font-size:12px; font-family:var(--mono); color:var(--ac);"></div>
+            <div class="settings-action-bar two-col" style="margin-top:10px;">
+              <button class="btn-io" id="btnKdfCalibrate" data-i18n="btnKdfCalibrate">Cihazı Ölç (Kalibre Et)</button>
+              <button class="btn-io pri" id="btnKdfApply" data-i18n="btnKdfApply" disabled>Uygula &amp; Kasayı Yeniden Şifrele</button>
             </div>
           </div>
         </div>
@@ -780,6 +839,17 @@
           <button type="button" class="btn-io btn-add-cf" id="btnAddCustomField" data-i18n="btnAddCustomField">+ Alan Ekle</button>
         </div>
         <div id="customFieldsList" class="cf-list"></div>
+      </div>
+
+      <div id="attachmentsSection" class="cf-section">
+        <div class="cf-head">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div class="modal-section" style="margin:0;" data-i18n="fieldAttachments">Şifreli Dosya Ekleri</div>
+            <span id="attQuotaLabel" style="font-size:10px; color:var(--mu); font-family:var(--mono);"></span>
+          </div>
+          <button type="button" class="btn-io btn-add-cf" id="btnAddAttachment" data-i18n="btnAddAttachment">+ Dosya Ekle</button>
+        </div>
+        <div id="attachmentsList" class="cf-list"></div>
       </div>
 
       <div id="section-2fa-wrap" style="display:flex; flex-direction:column; gap:12px;">
@@ -1248,6 +1318,7 @@
 <script src="modules/whatsNewController.js"></script>
 <script src="modules/backupController.js"></script>
 <script src="modules/atelierInspector.js"></script>
+<script src="modules/sessionMemory.js"></script>
   <!-- Generator Modal (Zen Design) -->
   <div class="overlay" id="genOverlay">
     <div class="modal zen-modal" role="dialog" aria-modal="true" style="width: 380px;">

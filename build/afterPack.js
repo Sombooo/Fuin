@@ -19,11 +19,9 @@ function resolveElectronBinaryPath(context) {
 function getElectronFuseConfig() {
   return {
     version: FuseVersion.V1,
-    // ARCHITECTURAL INVARIANT: RunAsNode MUST remain true while main/extensionBridge.js
-    // launches resources/native-host/host.js via ELECTRON_RUN_AS_NODE=1 (fuin-host.sh/.bat)
-    // for Chrome/Edge/Firefox Native Messaging on machines without a system Node.js runtime.
-    // Flip to false only after native-host/host.js is replaced with a standalone compiled binary.
-    [FuseV1Options.RunAsNode]: true,
+    // Standalone zero-dependency Rust fuin-native-host binary replaces
+    // ELECTRON_RUN_AS_NODE=1 wrapper, so RunAsNode is permanently disabled.
+    [FuseV1Options.RunAsNode]: false,
     [FuseV1Options.EnableCookieEncryption]: true,
     [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
     [FuseV1Options.EnableNodeCliInspectArguments]: false,
@@ -33,6 +31,15 @@ function getElectronFuseConfig() {
 }
 
 exports.default = async function (context) {
+  const fs = require('fs');
+  const binName = context.electronPlatformName === 'win32' ? 'fuin-native-host.exe' : 'fuin-native-host';
+  const expectedHostBin = path.join(__dirname, '..', 'native-host', 'bin', binName);
+  if (!fs.existsSync(expectedHostBin)) {
+    throw new Error(
+      `[afterPack] Missing standalone Rust native host binary for ${context.electronPlatformName}: ${expectedHostBin}. ` +
+      'Run `node scripts/build-native-host.js` before packaging because FuseV1Options.RunAsNode is false.'
+    );
+  }
   const electronBinaryPath = resolveElectronBinaryPath(context);
   console.log(`[afterPack] Flipping Electron fuses on: ${electronBinaryPath}`);
   await flipFuses(electronBinaryPath, {

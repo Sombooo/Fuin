@@ -160,7 +160,7 @@
     username: ['username', 'login_username', 'user', 'email', 'login', 'user_name', 'account', 'kullanıcı adı', 'kullanici adi', 'e-posta', 'eposta'],
     password: ['password', 'login_password', 'pass', 'secret', 'user_password', 'şifre', 'sifre', 'parola'],
     notes: ['notes', 'note', 'extra', 'comments', 'comment', 'description', 'not', 'notlar', 'açıklama'],
-    totp: ['totp', 'login_totp', 'otpauth', 'one-time password', 'otp', '2fa', 'authenticator'],
+    totp: ['totp', 'login_totp', 'otpauth', 'one-time password', 'otp', '2fa', 'authenticator', 'doğrulama kodu', 'tek kullanımlık parola'],
     category: ['category', 'grouping', 'folder', 'group', 'vault', 'type', 'kategori'],
     favorite: ['favorite', 'fav', 'starred', 'favori']
   };
@@ -236,6 +236,13 @@
       map.totp = idx('totp');
       map.category = idx('grouping');
       map.favorite = idx('fav');
+    } else if (format === 'apple') {
+      map.title = idx('title') > -1 ? idx('title') : (idx('başlık') > -1 ? idx('başlık') : idx('baslik'));
+      map.url = idx('url');
+      map.username = idx('username') > -1 ? idx('username') : (idx('kullanıcı adı') > -1 ? idx('kullanıcı adı') : idx('kullanici adi'));
+      map.password = idx('password') > -1 ? idx('password') : (idx('parola') > -1 ? idx('parola') : (idx('şifre') > -1 ? idx('şifre') : idx('sifre')));
+      map.notes = idx('notes') > -1 ? idx('notes') : (idx('note') > -1 ? idx('note') : (idx('notlar') > -1 ? idx('notlar') : idx('not')));
+      map.totp = idx('otpauth') > -1 ? idx('otpauth') : idx('totp');
     } else if (format === '1password') {
       map.title = idx('title');
       map.url = idx('url') > -1 ? idx('url') : idx('website');

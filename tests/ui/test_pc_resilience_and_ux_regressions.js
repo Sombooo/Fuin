@@ -78,7 +78,10 @@ function loadMainWithElectronMock(opts = {}) {
           }
         },
         ipcMain: {
-          handle: (ch, fn) => { handlers[ch] = fn; },
+          handle: (ch, fn) => {
+            const trustedEv = { senderFrame: { url: require('url').pathToFileURL(path.join(__dirname, '..', '..', 'renderer', 'index.html')).href } };
+            handlers[ch] = (ev, ...args) => fn(ev == null ? trustedEv : ev, ...args);
+          },
           on: () => {},
         },
         dialog: {},
@@ -530,6 +533,16 @@ function createRendererSandbox(opts = {}) {
 
     const inspectorSrc = fs.readFileSync(path.join(ROOT, 'renderer', 'modules', 'atelierInspector.js'), 'utf8');
     assert.ok(inspectorSrc.includes('toLocaleUpperCase('), 'atelierInspector.js must use toLocaleUpperCase for initials');
+  });
+
+  await runTest('8. FuinHealthScanner.calculateVaultHealthScore matches Mobile proportional formula', () => {
+    const scanner = require('../../renderer/modules/healthScanner.js');
+    assert.strictEqual(scanner.calculateVaultHealthScore({ totalLogins: 0, weakCount: 0, reusedCount: 0, httpCount: 0 }), 100);
+    // 117 logins with 6 weak (150) + 6 reused (90) = 240 / 4680 = 5.13% -> 95%
+    assert.strictEqual(scanner.calculateVaultHealthScore({ totalLogins: 117, weakCount: 6, reusedCount: 6, httpCount: 0 }), 95);
+    assert.strictEqual(scanner.calculateVaultHealthScore({ totalLogins: 10, weakCount: 10, reusedCount: 10, httpCount: 0 }), 0);
+    // HTTP penalty: 10 logins, 1 http:// (10 / 400 = 2.5% -> 98%)
+    assert.strictEqual(scanner.calculateVaultHealthScore({ totalLogins: 10, weakCount: 0, reusedCount: 0, httpCount: 1 }), 98);
   });
 
   console.log('\n═══════════════════════════════════════════════════════════════════');

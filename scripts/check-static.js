@@ -46,6 +46,7 @@ const JS_TARGETS = [
   'main/extensionBridge.js',
   'main/sshAgent.js',
   'main/vaultStorage.js',
+  'main/touchIdHelper.js',
   'main/updater.js',
   'main/ipc/cryptoIpc.js',
   'main/ipc/lanSyncIpc.js',
@@ -56,14 +57,19 @@ const JS_TARGETS = [
   'services/totpEngine.js',
   'services/releaseSignature.js',
   'services/secureMemory.js',
+  'services/vaultFormatV2.js',
   'services/sshKeyEngine.js',
   'services/passkeyEngine.js',
   'services/importers/detector.js',
   'services/importers/csvImporter.js',
   'services/importers/jsonImporter.js',
+  'services/importers/onePuxImporter.js',
   'services/importers/kdbxService.js',
+  'services/importers/keyfileService.js',
+  'services/attachmentService.js',
   'services/importers/index.js',
   'scripts/fuin-decrypt.js',
+  'scripts/build-native-host.js',
   'scripts/generate_sbom.js',
   'renderer/i18n.js',
   'renderer/app.js',
@@ -76,6 +82,7 @@ const JS_TARGETS = [
   'renderer/modules/whatsNewController.js',
   'renderer/modules/backupController.js',
   'renderer/modules/atelierInspector.js',
+  'renderer/modules/sessionMemory.js',
   'browser-extension/background.js',
   'browser-extension/content.js',
   'browser-extension/passkey-bridge.js',
@@ -98,6 +105,7 @@ console.log('\n[2. Top-Level Const Reassignment Guard (no-const-assign)]');
 for (const relPath of [
   'main.js',
   'main/vaultStorage.js',
+  'main/touchIdHelper.js',
   'main/updater.js',
   'main/ipc/cryptoIpc.js',
   'main/ipc/lanSyncIpc.js',
@@ -161,6 +169,27 @@ check('CSP in renderer/index.html enforces default-src and allows data: SVG text
   const html = fs.readFileSync(htmlPath, 'utf8');
   assert.ok(html.includes("default-src 'self'"), "CSP must include default-src 'self'");
   assert.ok(html.includes("img-src 'self' data:"), "CSP must include img-src 'self' data:");
+});
+
+check('Zero non-empty innerHTML assignments in renderer/app.js (DOM XSS hardening)', () => {
+  const appPath = path.join(ROOT, 'renderer', 'app.js');
+  const lines = fs.readFileSync(appPath, 'utf8').split('\n');
+  const violations = [];
+  lines.forEach((line, idx) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('//') || trimmed.startsWith('*')) return;
+    if (/\.innerHTML\s*=/.test(line) && !/\.innerHTML\s*=\s*['"]['"]\s*;?/.test(line)) {
+      violations.push(`L${idx + 1}: ${trimmed}`);
+    }
+    if (/insertAdjacentHTML\s*\(/.test(line)) {
+      violations.push(`L${idx + 1}: ${trimmed}`);
+    }
+  });
+  assert.strictEqual(
+    violations.length,
+    0,
+    `Unsafe innerHTML/insertAdjacentHTML found in renderer/app.js:\n${violations.join('\n')}`
+  );
 });
 
 console.log('\n[4. Electron-Builder Packaging Coverage (package.json)]');

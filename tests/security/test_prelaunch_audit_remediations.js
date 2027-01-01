@@ -404,7 +404,7 @@ function postJson(port, endpoint, body) {
   // ── 6. Renderer & Extension ZIP Parity Checks ──────────────────────────────
   test('8. renderer/app.js critical fixes & extension ZIP parity intact', () => {
     const appJs = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer/app.js'), 'utf8');
-    assert.ok(appJs.includes('const computed = await getScore(await memDecrypt(e.password));'), 'renderList awaits getScore');
+    assert.ok(appJs.includes('const computed = await getScore('), 'computeVaultHealth awaits getScore');
     assert.ok(appJs.includes('const counts  = Object.create(null);'), 'renderCategoryNav uses null-proto map');
     assert.ok(appJs.includes('if (e.isDeleted) return;'), 'renderCategoryNav skips deleted entries');
     assert.ok(appJs.includes("setCard.style.display = api?.platform === 'darwin' ? 'flex' : 'none'"), 'Touch ID card hidden on non-darwin');

@@ -1,12 +1,71 @@
 # Fuin Open Vault Format Specification (`fuin.enc` & `.fuin`)
 
-**Status:** Open Architectural Standard (`v1.0`)  
+**Status:** Open Architectural Standard (`v2.0` + `v1.0` backwards compatibility)  
 **License:** AGPL-3.0-or-later  
 **Goal:** Any user can decrypt and inspect their Fuin vault or encrypted `.fuin` backup independently using standard cryptographic primitives (**Argon2id** + **AES-256-GCM**), even without running the Fuin application.
 
 ---
 
-## 1. Container Types
+## 0. Vault Format v2 (KEK/DEK Envelope + Canonical AAD)
+
+Starting with the **Vault Format v2** upgrade (`fuin-vault-v2`), Fuin writes primary vaults (`fuin.enc`) and wraps encrypted exports using **Vault Format v2**:
+
+```json
+{
+  "format": "fuin-vault-v2",
+  "version": 2,
+  "kdf": {
+    "alg": "argon2id",
+    "m": 131072,
+    "t": 4,
+    "p": 1,
+    "salt": "<Base64 32-byte CSPRNG salt>"
+  },
+  "keyfile": false,
+  "wrap": {
+    "iv": "<Base64 12-byte nonce>",
+    "tag": "<Base64 16-byte GCM tag>",
+    "ct": "<Base64 32-byte wrapped DEK>"
+  },
+  "payload": {
+    "iv": "<Base64 12-byte nonce>",
+    "tag": "<Base64 16-byte GCM tag>",
+    "ct": "<Base64 AES-256-GCM ciphertext>"
+  }
+}
+```
+
+### Canonical AAD (Authenticated Associated Data)
+
+Both the `wrap` (KEK → DEK) and `payload` (DEK → JSON vault) AES-256-GCM operations **must** pass the exact UTF-8 canonical AAD string:
+
+```text
+FUIN-VAULT-V2|argon2id|m=<m>|t=<t>|p=<p>|kf=<0|1>|salt=<saltB64>
+```
+
+Modifying any header field (`m`, `t`, `p`, `keyfile`, or `salt`) causes immediate GCM authentication failure.
+
+### Strict KDF Parameter Bounds
+
+To prevent both downgrade attacks and resource-exhaustion (OOM/CPU DoS) attacks on untrusted files, decryptors **must** enforce:
+
+- `m` (memoryCost in KiB): `65536` (64 MiB) ≤ `m` ≤ `1048576` (1 GiB)
+- `t` (timeCost / iterations): `3` ≤ `t` ≤ `20`
+- `p` (parallelism / lanes): `1` ≤ `p` ≤ `8`
+- `salt`: exact `32` bytes (canonical Base64)
+
+### Key Separation & Zero Renderer Master
+
+- **KEK (Key Encryption Key):** Derived via Argon2id from the master password (or HMAC-mixed with `.keyx` keyfile when `keyfile: true`). Exists only transiently during unlock, password change, or KDF re-calibration.
+- **DEK (Data Encryption Key):** 256-bit CSPRNG key wrapped by KEK. Held in main-process `GuardedKeyStore` (`sodium_malloc` + `PROT_NONE` when idle) and wiped immediately on lock. Normal vault saves re-encrypt only `payload` with a fresh 12-byte IV — zero plaintext master password is retained in renderer RAM.
+
+### Legacy Format v1
+
+Sections 1–4 below describe the legacy `v1.0` packet format, which remains fully readable on Desktop, Mobile, `scripts/fuin-decrypt.js`, and `scripts/fuin-decrypt.py`.
+
+---
+
+## 1. Container Types (v1.0 Legacy)
 
 Fuin uses two outer container encodings around the same binary cryptographic packet:
 

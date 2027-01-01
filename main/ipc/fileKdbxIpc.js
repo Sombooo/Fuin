@@ -7,6 +7,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const keyfileService = require('../../services/importers/keyfileService');
+const onePuxImporter = require('../../services/importers/onePuxImporter');
+const attachmentService = require('../../services/attachmentService');
 
 function decodeImportedTextBuffer(buf) {
   if (!Buffer.isBuffer(buf) || buf.length === 0) return '';
@@ -51,6 +54,23 @@ function decodeImportedTextBuffer(buf) {
   return utf8Str;
 }
 
+function readValidatedKeyfileBuffer(filePath) {
+  const flags = fs.constants.O_RDONLY | (typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0);
+  const fd = fs.openSync(filePath, flags);
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) {
+      throw new Error('invalid-keyfile');
+    }
+    if (stat.size === 0 || stat.size > keyfileService.MAX_KEYFILE_BYTES) {
+      throw new Error('keyfile-size-limit');
+    }
+    return fs.readFileSync(fd);
+  } finally {
+    try { fs.closeSync(fd); } catch {}
+  }
+}
+
 function registerFileKdbxIpc({
   ipcMain,
   dialog,
@@ -62,6 +82,11 @@ function registerFileKdbxIpc({
   getPendingKdbxImportPath,
   setPendingKdbxImportPath,
 }) {
+  let _pendingKdbxKeyfilePath = null;
+
+  function clearPendingKdbxKeyfile() {
+    _pendingKdbxKeyfilePath = null;
+  }
   // ── IPC: Dosya dialogları ─────────────────────────────────────────
   ipcMain.handle('export-file', async (event, { content, defaultName, filters }) => {
     assertTrustedIpcSender(event);
@@ -88,6 +113,46 @@ function registerFileKdbxIpc({
       }
     }
     return null;
+  });
+
+  ipcMain.handle('import-1pux-file', async (event) => {
+    assertTrustedIpcSender(event);
+    if (!getIsUnlocked()) throw new Error('Vault is locked');
+    const { canceled, filePaths } = await dialog.showOpenDialog(getMainWindow(), {
+      filters: [{ name: '1Password Export (.1pux)', extensions: ['1pux'] }],
+      properties: ['openFile'],
+    });
+    if (canceled || !filePaths?.[0]) {
+      return { ok: false, canceled: true };
+    }
+    const flags = fs.constants.O_RDONLY | (typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0);
+    let fd = -1;
+    let buf = null;
+    try {
+      fd = fs.openSync(filePaths[0], flags);
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile()) {
+        return { ok: false, error: 'invalid-file' };
+      }
+      if (stat.size === 0 || stat.size > onePuxImporter.MAX_TOTAL_ARCHIVE_BYTES) {
+        return { ok: false, error: 'file-size-limit' };
+      }
+      buf = fs.readFileSync(fd);
+      const res = onePuxImporter.importOnePuxBuffer(buf);
+      return {
+        ok: true,
+        format: res.format,
+        entries: res.entries,
+        categories: res.categories,
+        count: res.count,
+        skippedCount: res.skippedCount,
+      };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : 'import-failed' };
+    } finally {
+      if (fd !== -1) { try { fs.closeSync(fd); } catch {} }
+      if (buf) buf.fill(0);
+    }
   });
 
   // ── IPC: Çift Yönlü KDBX 4.0 (KeePass) İçe / Dışa Aktarım ──────────
@@ -117,6 +182,65 @@ function registerFileKdbxIpc({
     }
   });
 
+  ipcMain.handle('kdbx-select-keyfile', async (event) => {
+    assertTrustedIpcSender(event);
+    if (!getIsUnlocked()) throw new Error('Vault is locked');
+    const { canceled, filePaths } = await dialog.showOpenDialog(getMainWindow(), {
+      filters: [
+        { name: 'KeyFile (.keyx, .key)', extensions: ['keyx', 'key'] },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+      properties: ['openFile'],
+    });
+    if (canceled || !filePaths?.[0]) {
+      return { ok: false, canceled: true };
+    }
+    let parsed = null;
+    let rawBuf = null;
+    try {
+      const selectedPath = filePaths[0];
+      rawBuf = readValidatedKeyfileBuffer(selectedPath);
+      parsed = keyfileService.parseKeyfileBuffer(rawBuf);
+      _pendingKdbxKeyfilePath = selectedPath;
+      return { ok: true, fileName: path.basename(selectedPath), hashHint: parsed.hashHint, format: parsed.format };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : 'invalid-keyfile' };
+    } finally {
+      if (rawBuf) keyfileService.zeroBuffer(rawBuf);
+      if (parsed && parsed.keyBytes) keyfileService.zeroBuffer(parsed.keyBytes);
+    }
+  });
+
+  ipcMain.handle('kdbx-clear-keyfile', (event) => {
+    assertTrustedIpcSender(event);
+    clearPendingKdbxKeyfile();
+    return true;
+  });
+
+  ipcMain.handle('keyfile-generate-and-save', async (event, { defaultName } = {}) => {
+    assertTrustedIpcSender(event);
+    if (!getIsUnlocked()) throw new Error('Vault is locked');
+    const safeName = attachmentService.sanitizeAttachmentName(
+      (typeof defaultName === 'string' && defaultName.trim()) ? defaultName.trim() : 'fuin-keyfile.keyx'
+    );
+    const finalName = safeName.endsWith('.keyx') ? safeName : `${safeName}.keyx`;
+    const { canceled, filePath } = await dialog.showSaveDialog(getMainWindow(), {
+      defaultPath: finalName,
+      filters: [{ name: 'KeePass KeyFile (.keyx)', extensions: ['keyx'] }],
+    });
+    if (canceled || !filePath) {
+      return { ok: false, canceled: true };
+    }
+    const generated = keyfileService.generateKeyxXml();
+    try {
+      writeAtomicSync(filePath, generated.xml, { encoding: 'utf8', mode: 0o600 });
+      _pendingKdbxKeyfilePath = filePath;
+      return { ok: true, fileName: path.basename(filePath), hashHint: generated.hashHint };
+    } finally {
+      keyfileService.zeroBuffer(generated.keyBytes);
+    }
+  });
+
   ipcMain.handle('kdbx-decrypt-selected', async (event, { password } = {}) => {
     assertTrustedIpcSender(event);
     if (!getIsUnlocked()) throw new Error('Vault is locked');
@@ -124,29 +248,42 @@ function registerFileKdbxIpc({
     if (!pendingPath) {
       return { ok: false, error: 'no-pending-file' };
     }
-    if (typeof password !== 'string' || password.length === 0 || password.length > 1024) {
+    const pw = typeof password === 'string' ? password : '';
+    if (pw.length > 1024) {
       return { ok: false, error: 'invalid-password' };
     }
+    if (!pw && !_pendingKdbxKeyfilePath) {
+      return { ok: false, error: 'invalid-password' };
+    }
+    let keyFileBuf = null;
     try {
       const stat = fs.lstatSync(pendingPath);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 50 * 1024 * 1024) {
         setPendingKdbxImportPath(null);
+        clearPendingKdbxKeyfile();
         return { ok: false, error: 'invalid-file' };
       }
+      if (_pendingKdbxKeyfilePath) {
+        keyFileBuf = readValidatedKeyfileBuffer(_pendingKdbxKeyfilePath);
+      }
       const buf = fs.readFileSync(pendingPath);
-      const res = await kdbxService.importKdbxBuffer(buf, password);
+      const res = await kdbxService.importKdbxBuffer(buf, pw, keyFileBuf ? { keyFileBuffer: keyFileBuf } : {});
       setPendingKdbxImportPath(null);
+      clearPendingKdbxKeyfile();
       return { ok: true, format: 'kdbx', entries: res.entries, count: res.count, skippedCount: res.skippedCount };
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
       const code = /Unsupported KDBX version/i.test(msg) ? 'unsupported-version' : 'decrypt-failed';
       return { ok: false, error: code, message: msg };
+    } finally {
+      if (keyFileBuf) keyfileService.zeroBuffer(keyFileBuf);
     }
   });
 
   ipcMain.handle('kdbx-clear-pending-import', (event) => {
     assertTrustedIpcSender(event);
     setPendingKdbxImportPath(null);
+    clearPendingKdbxKeyfile();
     return true;
   });
 
@@ -154,7 +291,8 @@ function registerFileKdbxIpc({
     assertTrustedIpcSender(event);
     if (!getIsUnlocked()) throw new Error('Vault is locked');
     if (!Array.isArray(entries)) throw new Error('Invalid entries array');
-    if (typeof password !== 'string' || password.length === 0 || password.length > 1024) {
+    const pw = typeof password === 'string' ? password : '';
+    if (pw.length > 1024 || (!pw && !_pendingKdbxKeyfilePath)) {
       throw new Error('Invalid password');
     }
     const safeName = (typeof defaultName === 'string' && defaultName.trim())
@@ -167,10 +305,97 @@ function registerFileKdbxIpc({
     if (canceled || !filePath) {
       return { ok: false, canceled: true };
     }
-    const kdbxBuf = await kdbxService.exportKdbxBuffer(entries, password);
-    writeAtomicSync(filePath, kdbxBuf, { mode: 0o600 });
-    return { ok: true };
+    let keyFileBuf = null;
+    try {
+      if (_pendingKdbxKeyfilePath) {
+        keyFileBuf = readValidatedKeyfileBuffer(_pendingKdbxKeyfilePath);
+      }
+      const kdbxBuf = await kdbxService.exportKdbxBuffer(
+        entries,
+        pw,
+        keyFileBuf ? { keyFileBuffer: keyFileBuf } : {}
+      );
+      writeAtomicSync(filePath, kdbxBuf, { mode: 0o600 });
+      clearPendingKdbxKeyfile();
+      return { ok: true };
+    } finally {
+      if (keyFileBuf) keyfileService.zeroBuffer(keyFileBuf);
+    }
   });
+
+  // ── Encrypted File Attachments IPC (512 KB cap, O_NOFOLLOW, SHA-256 verified) ──
+  ipcMain.handle('attachment-pick-file', async (event) => {
+    assertTrustedIpcSender(event);
+    if (!getIsUnlocked()) throw new Error('Vault is locked');
+    const { canceled, filePaths } = await dialog.showOpenDialog(getMainWindow(), {
+      properties: ['openFile'],
+    });
+    if (canceled || !filePaths?.[0]) {
+      return { ok: false, canceled: true };
+    }
+    const selectedPath = filePaths[0];
+    const flags = fs.constants.O_RDONLY | (typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0);
+    let fd = -1;
+    let rawBuf = null;
+    try {
+      fd = fs.openSync(selectedPath, flags);
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile()) {
+        return { ok: false, error: 'invalid-file' };
+      }
+      if (stat.size === 0) {
+        return { ok: false, error: 'empty' };
+      }
+      if (stat.size > attachmentService.MAX_ATTACHMENT_BYTES) {
+        return { ok: false, error: 'too-large' };
+      }
+      rawBuf = fs.readFileSync(fd);
+      if (rawBuf.length === 0) return { ok: false, error: 'empty' };
+      if (rawBuf.length > attachmentService.MAX_ATTACHMENT_BYTES) return { ok: false, error: 'too-large' };
+      const att = attachmentService.buildAttachmentFromBuffer(path.basename(selectedPath), rawBuf);
+      return { ok: true, attachment: att };
+    } catch (err) {
+      const msg = err && err.message ? err.message : 'invalid-file';
+      return { ok: false, error: (msg === 'empty' || msg === 'too-large') ? msg : 'invalid-file' };
+    } finally {
+      if (fd !== -1) { try { fs.closeSync(fd); } catch {} }
+      if (rawBuf) rawBuf.fill(0);
+    }
+  });
+
+  ipcMain.handle('attachment-save-file', async (event, { name, dataBase64, expectedSha256 } = {}) => {
+    assertTrustedIpcSender(event);
+    if (!getIsUnlocked()) throw new Error('Vault is locked');
+    const decodedLen = attachmentService.decodedBase64ByteLength(dataBase64);
+    if (decodedLen <= 0 || decodedLen > attachmentService.MAX_ATTACHMENT_BYTES) {
+      return { ok: false, error: 'invalid-data' };
+    }
+    const cleanB64 = String(dataBase64).replace(/\s+/g, '');
+    const rawBuf = Buffer.from(cleanB64, 'base64');
+    try {
+      if (rawBuf.length === 0 || rawBuf.length > attachmentService.MAX_ATTACHMENT_BYTES) {
+        return { ok: false, error: 'invalid-data' };
+      }
+      if (expectedSha256 && !attachmentService.verifySha256Hex(rawBuf, expectedSha256)) {
+        return { ok: false, error: 'hash-mismatch' };
+      }
+      const safeName = attachmentService.sanitizeAttachmentName(name);
+      const { canceled, filePath } = await dialog.showSaveDialog(getMainWindow(), {
+        defaultPath: safeName,
+      });
+      if (canceled || !filePath) {
+        return { ok: false, canceled: true };
+      }
+      writeAtomicSync(filePath, rawBuf, { mode: 0o600 });
+      return { ok: true, fileName: path.basename(filePath) };
+    } catch {
+      return { ok: false, error: 'save-failed' };
+    } finally {
+      rawBuf.fill(0);
+    }
+  });
+
+  return { clearPendingKdbxKeyfile };
 }
 
 module.exports = { decodeImportedTextBuffer, registerFileKdbxIpc };

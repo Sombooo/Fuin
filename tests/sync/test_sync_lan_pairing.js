@@ -80,7 +80,13 @@ async function runAll() {
         app: { getPath: () => tmpDir, isPackaged: false, quit: () => {}, whenReady: () => Promise.resolve(), on: () => {} },
         session: { defaultSession: { webRequest: { onHeadersReceived: () => {} } } },
         BrowserWindow: class { constructor() { return mockMainWindow; } },
-        ipcMain: { handle: (ch, fn) => { mainHandlers[ch] = fn; }, on: () => {} },
+        ipcMain: {
+          handle: (ch, fn) => {
+            const trustedEv = { senderFrame: { url: require('url').pathToFileURL(path.join(__dirname, '..', '..', 'renderer', 'index.html')).href } };
+            mainHandlers[ch] = (ev, ...args) => fn(ev == null ? trustedEv : ev, ...args);
+          },
+          on: () => {}
+        },
         dialog: {}, clipboard: { writeText: () => {} }, powerMonitor: mockPowerMonitor, shell: {}, Tray: class { setToolTip(){} popUpContextMenu(){} setContextMenu(){} on(){} }, Menu: { buildFromTemplate: () => ({}) }, nativeImage: { createFromPath: () => ({ resize: () => ({}) }) }, systemPreferences: {}, safeStorage: {}
       };
     }

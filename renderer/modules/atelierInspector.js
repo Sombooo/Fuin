@@ -607,6 +607,25 @@
       });
     }
 
+    if (Array.isArray(item.attachments) && item.attachments.length > 0) {
+      item.attachments.forEach(function (att, idx) {
+        if (!att) return;
+        const sizeLabel = (ctx && typeof ctx.formatAttachmentSize === 'function')
+          ? ctx.formatAttachmentSize(att.size)
+          : ((Number(att.size) || 0) + ' B');
+        secondaryRows +=
+          '<div class="kv-row">' +
+          '<div class="kv-left">' +
+          '<div class="kv-label">' + esc(t('fieldAttachments')) + ' · ' + esc(sizeLabel) + '</div>' +
+          '<div class="kv-val mono">' + esc(att.name || 'attachment.bin') + '</div>' +
+          '</div>' +
+          '<div class="kv-actions">' +
+          '<button type="button" class="mini-btn" data-detail-save-att="' + idx + '">' + esc(t('btnSaveAttachment')) + '</button>' +
+          '</div>' +
+          '</div>';
+      });
+    }
+
     secondaryRows +=
       '<div class="kv-row">' +
       '<div class="kv-left">' +
@@ -905,6 +924,34 @@
       };
       if (cf.hidden && item.reprompt) ctx.requireReprompt(item.id, doCopyCf);
       else doCopyCf();
+      return;
+    }
+
+    const saveAttBtn = e.target.closest('[data-detail-save-att]');
+    if (saveAttBtn) {
+      const idx = parseInt(saveAttBtn.getAttribute('data-detail-save-att'), 10);
+      const att = Array.isArray(item.attachments) ? item.attachments[idx] : null;
+      if (!att || typeof ctx.saveAttachmentFile !== 'function') return;
+      const doSaveAtt = async function () {
+        try {
+          const plainB64 = await ctx.memDecrypt(att.data);
+          if (!plainB64) {
+            ctx.toast(t('attSaveFailedToast'));
+            return;
+          }
+          const res = await ctx.saveAttachmentFile({
+            name: att.name,
+            dataBase64: plainB64,
+            expectedSha256: att.sha256 || '',
+          });
+          if (res && res.ok) ctx.toast(t('attSavedToast'));
+          else if (res && !res.canceled) ctx.toast(t('attSaveFailedToast'));
+        } catch {
+          ctx.toast(t('attSaveFailedToast'));
+        }
+      };
+      if (item.reprompt) ctx.requireReprompt(item.id, doSaveAtt);
+      else doSaveAtt();
       return;
     }
 

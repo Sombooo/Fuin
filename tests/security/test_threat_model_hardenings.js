@@ -132,11 +132,21 @@ function loadIsolatedMain(userDataDir, dialogMock) {
       const sensitiveAsync = [
         ['full-reset', undefined],
         ['save-data', 'cipher'],
+        ['load-data', undefined],
+        ['load-recovery', undefined],
+        ['load-master-enc', undefined],
+        ['get-backup-list', undefined],
+        ['open-backup-folder', undefined],
+        ['cancel-clipboard-clear', undefined],
+        ['set-idle-lock', 300],
         ['download-update', { url: 'https://github.com/Sombooo/Fuin/releases/download/v1/a.dmg' }],
         ['install-update', { filePath: '/tmp/a.dmg' }],
         ['register-chrome-ext-id', { extensionId: 'a'.repeat(32) }]
       ];
       for (const [ch, arg] of sensitiveAsync) {
+        await assert.rejects(async () => mainHandlers[ch](null, arg), /Unauthorized IPC sender/);
+        await assert.rejects(async () => mainHandlers[ch](undefined, arg), /Unauthorized IPC sender/);
+        await assert.rejects(async () => mainHandlers[ch]({}, arg), /Unauthorized IPC sender/);
         await assert.rejects(async () => mainHandlers[ch](untrustedHttpEvent, arg), /Unauthorized IPC sender/);
         await assert.rejects(async () => mainHandlers[ch](untrustedFileEvent, arg), /Unauthorized IPC sender/);
         await assert.rejects(async () => mainHandlers[ch](detachedEvent, arg), /Unauthorized IPC sender/);

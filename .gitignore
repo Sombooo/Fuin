@@ -41,9 +41,10 @@ assets/screenshots/newscreenshots/
 
 
 
-# Native Host Local Wrappers
+# Native Host Local Wrappers & Compiled Binary
 native-host/host.sh
 native-host/host.bat
+native-host/bin/
 
 # Local AI & Editor Configs
 .agents/

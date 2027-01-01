@@ -315,6 +315,47 @@ async function testAsync(label, fn) {
     assert.strictEqual(focused, true, 'masterInp should receive focus after Code -8 lockout');
   });
 
+  await testAsync('4.2 renderer/app.js focuses masterInp silently on biometric-canceled (Code -2)', async () => {
+    const appSrc = fs.readFileSync(path.join(ROOT, 'renderer', 'app.js'), 'utf8');
+    const start = appSrc.indexOf('function initTouchId()');
+    assert.ok(start > -1, 'initTouchId must exist in renderer/app.js');
+    const end = appSrc.indexOf('\n// ── FAZ 2', start);
+    assert.ok(end > start);
+    const fnCode = appSrc.slice(start, end);
+
+    const toasts = [];
+    let focused = false;
+    const tb = { style: {}, onclick: null, parentNode: null };
+    const masterInp = { value: '', focus() { focused = true; } };
+    const setCard = { style: {} };
+    const ctx = {
+      api: {
+        platform: 'darwin',
+        checkTouchId: async () => true,
+        touchIdUnlock: async () => null,
+        getTouchIdStatus: async () => ({ lastError: 'biometric-canceled' }),
+      },
+      localStorage: { getItem: (k) => (k === 'fuin-touchid-enabled' ? 'true' : null) },
+      document: {
+        getElementById: (id) => {
+          if (id === 'touchIdSettingCard') return setCard;
+          if (id === 'touchIdBtn') return tb;
+          if (id === 'masterInp') return masterInp;
+          return null;
+        },
+      },
+      t: (k) => k,
+      toast: (msg) => toasts.push(msg),
+      unlock: () => {},
+    };
+    vm.runInNewContext(`${fnCode}\ninitTouchId();`, ctx);
+    await new Promise((r) => setImmediate(r));
+    assert.strictEqual(typeof tb.onclick, 'function', 'touchIdBtn click handler should be wired');
+    await tb.onclick();
+    assert.deepStrictEqual(toasts, [], 'user cancel must not show an error toast');
+    assert.strictEqual(focused, true, 'masterInp should receive focus after Touch ID cancel');
+  });
+
   // ── 5. Static i18n check for new Touch ID keys ─────────────────────────
   test('5.1 renderer/i18n.js defines all Touch ID error keys in both TR and EN', () => {
     const i18nSrc = fs.readFileSync(path.join(ROOT, 'renderer', 'i18n.js'), 'utf8');

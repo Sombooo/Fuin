@@ -922,21 +922,23 @@ function initTouchId() {
           } else {
             const st = await api.getTouchIdStatus?.().catch(() => null);
             const focusMaster = () => {
-              const inp = document.getElementById('masterInp');
-              if (inp && typeof inp.focus === 'function') inp.focus();
+              const tryFocus = () => {
+                const inp = document.getElementById('masterInp');
+                if (inp && typeof inp.focus === 'function') inp.focus();
+              };
+              tryFocus();
+              if (typeof setTimeout === 'function') setTimeout(tryFocus, 60);
             };
             if (st?.lastError === 'biometry-lockout') {
               toast(t('toastTouchIdLockoutError'));
-              focusMaster();
             } else if (st?.lastError === 'touchid-unavailable') {
               toast(t('toastTouchIdUnavailableError'));
-              focusMaster();
             } else if (st?.lastError === 'biometric-failed') {
               toast(t('toastTouchIdFailedError'));
-              focusMaster();
             } else if (st?.lastError === 'keychain-denied') {
               toast(t('toastTouchIdKeychainError'));
             }
+            focusMaster();
           }
         };
         if (currentTb.parentNode && typeof currentTb.cloneNode === 'function') {

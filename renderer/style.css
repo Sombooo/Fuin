@@ -1920,20 +1920,10 @@ select.fi option { background: var(--paper); }
   letter-spacing: 0.8px;
   text-transform: uppercase;
   margin: 24px 0 12px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
 }
 
 .settings-page-title + .settings-section-title {
   margin-top: 0;
-}
-
-.settings-section-title::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--b);
 }
 
 .settings-stack {

@@ -131,9 +131,14 @@ test('2.3 Detector: LastPass CSV detection', () => {
   assert.strictEqual(FuinImporters.detectFormat(text), 'lastpass');
 });
 
-test('2.4 Detector: 1Password Classic CSV detection', () => {
-  const text = 'Title,URL,Username,Password,Notes,OTPAuth';
+test('2.4 Detector: 1Password 8 CSV detection', () => {
+  const text = 'Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes';
   assert.strictEqual(FuinImporters.detectFormat(text), '1password');
+});
+
+test('2.4b Detector: Apple Passwords CSV detection', () => {
+  const text = 'Title,URL,Username,Password,Notes,OTPAuth';
+  assert.strictEqual(FuinImporters.detectFormat(text), 'apple');
 });
 
 test('2.5 Detector: 1Password Modern CSV detection', () => {
@@ -239,13 +244,14 @@ test('3.4 LastPass CSV: Mapping and URL fallback', () => {
   assert.strictEqual(res.entries[1].title, 'unnamed.com');
 });
 
-test('3.5 1Password CSV: Maps OTPAuth and website', () => {
-  const csv = 'Title,URL,Username,Password,Notes,OTPAuth\r\n' +
-              'GitLab,https://gitlab.com,dev,glSecret!,my notes,otpauth://totp/GitLab:dev?secret=JBSWY3DPEHPK3PXP';
+test('3.5 1Password 8 CSV: Maps OTPAuth, URL, and Favorite', () => {
+  const csv = 'Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\r\n' +
+              'GitLab,https://gitlab.com,dev,glSecret!,otpauth://totp/GitLab:dev?secret=JBSWY3DPEHPK3PXP,true,false,work,my notes';
   const res = FuinImporters.importFromText(csv);
   assert.strictEqual(res.format, '1password');
   assert.strictEqual(res.count, 1);
   assert.strictEqual(res.entries[0].totp, 'otpauth://totp/GitLab:dev?secret=JBSWY3DPEHPK3PXP');
+  assert.strictEqual(res.entries[0].fav, true);
 });
 
 test('3.6 Chrome CSV: Imports credentials and notes', () => {

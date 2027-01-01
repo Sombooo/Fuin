@@ -23,6 +23,7 @@ const { createCryptoIpc } = require('./main/ipc/cryptoIpc');
 const { createLanSyncIpc } = require('./main/ipc/lanSyncIpc');
 const { createSshPasskeyIpc } = require('./main/ipc/sshPasskeyIpc');
 const { registerFileKdbxIpc } = require('./main/ipc/fileKdbxIpc');
+const { classifyTouchIdError } = require('./main/touchIdHelper');
 
 if (app.isPackaged) {
   console.log = () => {};
@@ -68,6 +69,7 @@ const RECOVERY_FILE        = path.join(app.getPath('userData'), 'fuin.recovery')
 const MASTER_ENC_FILE      = path.join(app.getPath('userData'), 'fuin.master.enc');
 const RECOVERY_STATUS_FILE = path.join(app.getPath('userData'), 'fuin.recovery-status');
 const BACKUP_LOG_FILE      = path.join(app.getPath('userData'), 'fuin.backup-log.json');
+const KEYFILE_META_FILE    = path.join(app.getPath('userData'), 'fuin.keyfile-meta');
 
 let mainWindow;
 let tray = null;
@@ -84,7 +86,9 @@ const RENDERER_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'u
 const TRUSTED_RENDERER_URL = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
 
 function assertTrustedIpcSender(event) {
-  if (event == null) return;
+  if (!event || typeof event !== 'object') {
+    throw new Error('Unauthorized IPC sender');
+  }
   if (event.senderFrame === null) {
     throw new Error('Unauthorized IPC sender');
   }
@@ -93,10 +97,8 @@ function assertTrustedIpcSender(event) {
     rawUrl = event.senderFrame.url;
   } else if (event.sender && typeof event.sender.getURL === 'function') {
     rawUrl = event.sender.getURL();
-  } else if (event.senderFrame !== undefined) {
-    throw new Error('Unauthorized IPC sender');
   } else {
-    return;
+    throw new Error('Unauthorized IPC sender');
   }
   const cleanUrl = String(rawUrl).split('#')[0].split('?')[0];
   const matches = process.platform === 'win32'
@@ -176,8 +178,56 @@ function clearAuthoritativeVaultSession() {
   _authoritativeVaultSession = null;
 }
 
+function persistVaultCiphertext(enc) {
+  backupFile(DATA_FILE, 'auto-save');
+  writeAtomicSync(DATA_FILE, enc, { encoding: 'utf8', mode: 0o600 });
+  if (_authoritativeVaultSession) {
+    try {
+      _authoritativeVaultSession.dataFileHash = crypto.createHash('sha256').update(String(enc)).digest('hex');
+    } catch {}
+  }
+}
+
+function saveTouchIdWithSecret(key) {
+  if (!isUnlocked) {
+    lastTouchIdError = 'locked';
+    return false;
+  }
+  if (cryptoIpc && typeof cryptoIpc.isVaultKeyfileEnabled === 'function' && cryptoIpc.isVaultKeyfileEnabled()) {
+    lastTouchIdError = 'keyfile-2fa-active';
+    return false;
+  }
+  if (process.platform !== 'darwin') {
+    lastTouchIdError = 'unsupported-platform';
+    return false;
+  }
+  if (!safeStorage.isEncryptionAvailable()) {
+    lastTouchIdError = 'safe-storage-unavailable';
+    return false;
+  }
+  try {
+    if (!systemPreferences.canPromptTouchID()) {
+      lastTouchIdError = 'touchid-unavailable';
+      return false;
+    }
+    if (typeof key !== 'string' || key.length === 0) {
+      lastTouchIdError = 'invalid-key';
+      return false;
+    }
+    const buf = safeStorage.encryptString(key);
+    const p = path.join(app.getPath('userData'), 'fuin.touchid.enc');
+    writeAtomicSync(p, buf, { mode: 0o600 });
+    lastTouchIdError = null;
+    return true;
+  } catch (e) {
+    lastTouchIdError = 'keychain-denied';
+    return false;
+  }
+}
+
 const cryptoIpc = createCryptoIpc({
   ipcMain,
+  dialog,
   argon2,
   zxcvbn,
   secureMemory,
@@ -186,9 +236,15 @@ const cryptoIpc = createCryptoIpc({
   secureBuffer,
   unsecureBuffer,
   zeroBuffer,
+  writeAtomicSync,
+  persistVaultCiphertext,
+  saveTouchIdWithSecret,
+  saveRecoveryPairSync,
   DATA_FILE,
   RECOVERY_FILE,
   MASTER_ENC_FILE,
+  KEYFILE_META_FILE,
+  getMainWindow: () => mainWindow,
   getIsUnlocked: () => isUnlocked,
   setIsUnlocked: (val) => { isUnlocked = Boolean(val); },
   startIdleWatcher: () => powerMonitorManager.startIdleWatcher(),
@@ -196,9 +252,16 @@ const cryptoIpc = createCryptoIpc({
   loadLockoutState,
   saveLockoutState,
   setRecoveryLegacyBound,
+  clearTouchIdKey: () => {
+    try {
+      const p = path.join(app.getPath('userData'), 'fuin.touchid.enc');
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+      lastTouchIdError = null;
+    } catch {}
+  },
   assertTrustedIpcSender,
 });
-const { safeCompare } = cryptoIpc;
+const { safeCompare, clearVaultKeyfileMemory, clearVaultSessionSecrets, isVaultKeyfileEnabled } = cryptoIpc;
 
 const lanSyncIpc = createLanSyncIpc({
   ipcMain,
@@ -240,7 +303,7 @@ const sshPasskeyIpc = createSshPasskeyIpc({
 });
 const { initSshAgent, wipeSshKeys, stopSshAgent } = sshPasskeyIpc;
 
-registerFileKdbxIpc({
+const fileKdbxIpc = registerFileKdbxIpc({
   ipcMain,
   dialog,
   kdbxService,
@@ -251,6 +314,7 @@ registerFileKdbxIpc({
   getPendingKdbxImportPath: () => _pendingKdbxImportPath,
   setPendingKdbxImportPath: (p) => { _pendingKdbxImportPath = p; },
 });
+const { clearPendingKdbxKeyfile } = fileKdbxIpc;
 
 updater.registerUpdaterIpc({
   ipcMain,
@@ -390,6 +454,9 @@ function triggerForceLock(reason) {
   powerMonitorManager.stopIdleWatcher();
   isUnlocked = false;
   _pendingKdbxImportPath = null;
+  clearVaultSessionSecrets();
+  clearVaultKeyfileMemory();
+  clearPendingKdbxKeyfile();
   passkeyApprovalStore.clear();
   wipeSshKeys();
   clearAuthoritativeVaultSession();
@@ -484,6 +551,9 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin' && isQuitting) app.quit(); });
 app.on('before-quit', () => {
   isQuitting = true;
+  clearVaultSessionSecrets();
+  clearVaultKeyfileMemory();
+  clearPendingKdbxKeyfile();
   stopExtensionBridge();
   stopSshAgent();
   stopLanServerIfRunning('quitting');
@@ -501,6 +571,9 @@ ipcMain.handle('set-unlock-state', (event, unlocked) => {
   }
   isUnlocked = false;
   _pendingKdbxImportPath = null;
+  clearVaultSessionSecrets();
+  clearVaultKeyfileMemory();
+  clearPendingKdbxKeyfile();
   passkeyApprovalStore.clear();
   wipeSshKeys();
   clearAuthoritativeVaultSession();
@@ -510,9 +583,7 @@ ipcMain.handle('set-unlock-state', (event, unlocked) => {
   return true;
 });
 
-ipcMain.handle('set-idle-lock', (_, seconds) => {
-  powerMonitorManager.setIdleLockSeconds(seconds);
-});
+ipcMain.handle('set-idle-lock', (event, seconds) => { assertTrustedIpcSender(event); powerMonitorManager.setIdleLockSeconds(seconds); });
 
 ipcMain.on('user-activity', () => {
   powerMonitorManager.recordActivity();
@@ -549,8 +620,10 @@ ipcMain.on('open-url', (e, url) => {
 ipcMain.handle('get-app-version', () => app.getVersion());
 
 // ── IPC: Touch ID & safeStorage (macOS) ───────────────────────────
-ipcMain.handle('check-touchid-available', () => {
+ipcMain.handle('check-touchid-available', (event) => {
+  assertTrustedIpcSender(event);
   if (process.platform !== 'darwin') return false;
+  if (isVaultKeyfileEnabled()) return false;
   if (!safeStorage.isEncryptionAvailable()) return false;
   try {
     if (!systemPreferences.canPromptTouchID()) return false;
@@ -575,29 +648,55 @@ ipcMain.handle('get-touchid-status', (event) => {
 
 ipcMain.handle('touchid-unlock', async (event) => {
   assertTrustedIpcSender(event);
+  if (isVaultKeyfileEnabled()) {
+    lastTouchIdError = 'keyfile-2fa-active';
+    return null;
+  }
   if (process.platform !== 'darwin') {
     lastTouchIdError = 'unsupported-platform';
     return null;
   }
   try {
-    await systemPreferences.promptTouchID('Fuin kasanızı açmak için Touch ID kullanın');
+    const lang = (typeof trayManager !== 'undefined' && trayManager && typeof trayManager.getLanguage === 'function')
+      ? trayManager.getLanguage()
+      : 'tr';
+    const promptReason = lang === 'en'
+      ? 'Use Touch ID to unlock your Fuin vault'
+      : 'Fuin kasanızı açmak için Touch ID kullanın';
+    await systemPreferences.promptTouchID(promptReason);
   } catch (e) {
-    lastTouchIdError = 'biometric-canceled';
+    lastTouchIdError = classifyTouchIdError(e).code;
     return null;
   }
+  let fd = -1;
+  let buf = null;
   try {
     const p = path.join(app.getPath('userData'), 'fuin.touchid.enc');
-    if (!fs.existsSync(p)) {
+    const flags = fs.constants.O_RDONLY | (typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0);
+    try {
+      fd = fs.openSync(p, flags);
+    } catch (openErr) {
+      if (openErr && openErr.code === 'ENOENT') {
+        lastTouchIdError = 'missing-key-file';
+        return null;
+      }
+      throw openErr;
+    }
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size === 0 || stat.size > 65536) {
       lastTouchIdError = 'missing-key-file';
       return null;
     }
-    const buf = fs.readFileSync(p);
+    buf = fs.readFileSync(fd);
     const decrypted = safeStorage.decryptString(buf);
     lastTouchIdError = null;
     return decrypted;
   } catch (e) {
     lastTouchIdError = 'keychain-denied';
     return null;
+  } finally {
+    if (fd !== -1) { try { fs.closeSync(fd); } catch {} }
+    if (buf) buf.fill(0);
   }
 });
 
@@ -606,6 +705,10 @@ ipcMain.handle('save-touchid-key', (event, key) => {
   if (!isUnlocked) {
     lastTouchIdError = 'locked';
     throw new Error('Vault is locked');
+  }
+  if (isVaultKeyfileEnabled()) {
+    lastTouchIdError = 'keyfile-2fa-active';
+    return false;
   }
   if (process.platform !== 'darwin') {
     lastTouchIdError = 'unsupported-platform';
@@ -673,7 +776,8 @@ ipcMain.handle('copy-secure', (event, text, durationMs = 30000) => {
   return true;
 });
 
-ipcMain.handle('cancel-clipboard-clear', () => {
+ipcMain.handle('cancel-clipboard-clear', (event) => {
+  assertTrustedIpcSender(event);
   if (clipboardTimer) { clearTimeout(clipboardTimer); clipboardTimer = null; }
   try {
     const current = clipboard.readText();
@@ -686,7 +790,8 @@ ipcMain.handle('cancel-clipboard-clear', () => {
 });
 
 // ── IPC: Kasa Verisi, Recovery, Sıfırlama & Yedekler ──────────────
-ipcMain.handle('load-data', () => {
+ipcMain.handle('load-data', (event) => {
+  assertTrustedIpcSender(event);
   if (!fs.existsSync(DATA_FILE)) return null;
   const stat = fs.statSync(DATA_FILE);
   if (stat.size === 0) {
@@ -732,7 +837,8 @@ ipcMain.handle('save-recovery-pair', (event, payload, maybeMasterEnc) => {
   return saveRecoveryPairSync(recoveryData, masterEncData);
 });
 
-ipcMain.handle('load-recovery', () => {
+ipcMain.handle('load-recovery', (event) => {
+  assertTrustedIpcSender(event);
   if (!fs.existsSync(RECOVERY_FILE)) return null;
   const stat = fs.statSync(RECOVERY_FILE);
   if (stat.size === 0) {
@@ -746,7 +852,8 @@ ipcMain.handle('load-recovery', () => {
 ipcMain.handle('recovery-exists', () => fs.existsSync(RECOVERY_FILE));
 ipcMain.handle('get-recovery-status', () => getRecoveryStatus());
 
-ipcMain.handle('load-master-enc', () => {
+ipcMain.handle('load-master-enc', (event) => {
+  assertTrustedIpcSender(event);
   if (!fs.existsSync(MASTER_ENC_FILE)) return null;
   const stat = fs.statSync(MASTER_ENC_FILE);
   if (stat.size === 0) {
@@ -787,10 +894,14 @@ ipcMain.handle('full-reset', async (event) => {
   powerMonitorManager.stopIdleWatcher();
   syncV2.cancelSyncSession();
   clearAuthoritativeVaultSession();
+  clearVaultSessionSecrets();
+  clearVaultKeyfileMemory();
+  clearPendingKdbxKeyfile();
   stopLanServerIfRunning('full-reset');
   clearPairedDevices();
   const userDataDir = app.getPath('userData');
   try { if (fs.existsSync(DATA_FILE))       fs.unlinkSync(DATA_FILE);       } catch {}
+  try { if (fs.existsSync(KEYFILE_META_FILE)) fs.unlinkSync(KEYFILE_META_FILE); } catch {}
   try { if (fs.existsSync(RECOVERY_FILE))   fs.unlinkSync(RECOVERY_FILE);   } catch {}
   try { if (fs.existsSync(MASTER_ENC_FILE)) fs.unlinkSync(MASTER_ENC_FILE); } catch {}
   try { if (fs.existsSync(RECOVERY_STATUS_FILE)) fs.unlinkSync(RECOVERY_STATUS_FILE); } catch {}
@@ -810,16 +921,9 @@ ipcMain.handle('full-reset', async (event) => {
   return true;
 });
 
-ipcMain.handle('open-backup-folder', async () => {
-  const backupDir = path.join(app.getPath('userData'), 'backups');
-  if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
-  await shell.openPath(backupDir);
-  return true;
-});
+ipcMain.handle('open-backup-folder', async (event) => { assertTrustedIpcSender(event); const backupDir = path.join(app.getPath('userData'), 'backups'); if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 }); await shell.openPath(backupDir); return true; });
 
-ipcMain.handle('get-backup-list', () => {
-  return listVaultBackups();
-});
+ipcMain.handle('get-backup-list', (event) => { assertTrustedIpcSender(event); return listVaultBackups(); });
 
 ipcMain.handle('create-manual-backup', (event) => {
   assertTrustedIpcSender(event);

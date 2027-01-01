@@ -499,10 +499,10 @@ test('12a. Desktop sync, QR, pairing ve yedek geri yükleme tüm hassas alanlar�
     const { webcrypto } = require('crypto');
     const appCode = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'app.js'), 'utf8');
 
-    const ramFieldsMatch = appCode.match(/const RAM_SECRET_FIELDS\s*=\s*\[[^\]]+\];/);
-    assert.ok(ramFieldsMatch, 'RAM_SECRET_FIELDS tanımı bulunamadı');
+    const sessionMem = require('../../renderer/modules/sessionMemory');
     const ramBlock = [
-      ramFieldsMatch[0],
+      'const _sm = null;',
+      `const RAM_SECRET_FIELDS = ${JSON.stringify(sessionMem.RAM_SECRET_FIELDS)};`,
       extractAppFnBody(appCode, 'async function memEncrypt('),
       extractAppFnBody(appCode, 'async function memDecrypt('),
       extractAppFnBody(appCode, 'function scrubLegacySecret('),
@@ -698,10 +698,11 @@ test('12a. Desktop sync, QR, pairing ve yedek geri yükleme tüm hassas alanlar�
         return Buffer.alloc(32, 0x42);
       }
     };
+    const vaultFormatV2 = require('../../services/vaultFormatV2');
     const decFn = new Function(
-      'crypto', 'argon2', 'getIsUnlocked', 'secureBuffer', 'unsecureBuffer', 'zeroBuffer',
+      'crypto', 'argon2', 'vaultFormatV2', 'getIsUnlocked', 'secureBuffer', 'unsecureBuffer', 'zeroBuffer',
       `${decSlice}; return decryptBackupPacket;`
-    )(crypto, mockArgon2, () => mockUnlocked, () => {}, () => {}, () => {});
+    )(crypto, mockArgon2, vaultFormatV2, () => mockUnlocked, () => {}, () => {}, () => {});
 
     const sampleB64 = Buffer.alloc(80, 1).toString('base64');
     await assert.rejects(() => decFn(sampleB64, 'pw123', 'argon2id-128m-4t-1p'), /Vault is locked/);
@@ -729,7 +730,7 @@ test('12a. Desktop sync, QR, pairing ve yedek geri yükleme tüm hassas alanlar�
     // 5. Unlock guards on import/export & .fuin backup schema normalization
     for (const fnName of ['exportJSON', 'exportCSV', 'importJSON', 'importCSV']) {
       const fnIdx = appJs.indexOf(`async function ${fnName}()`);
-      assert.ok(fnIdx !== -1 && appJs.slice(fnIdx, fnIdx + 120).includes('if (!master)'), `${fnName} !master korumasına sahip olmalıdır`);
+      assert.ok(fnIdx !== -1 && (appJs.slice(fnIdx, fnIdx + 120).includes('if (!master)') || appJs.slice(fnIdx, fnIdx + 120).includes('if (!isSessionUnlocked())')), `${fnName} oturum kilidi korumasına sahip olmalıdır`);
     }
     const encBackupIdx = appJs.indexOf('async function importEncryptedBackup()');
     assert.ok(appJs.slice(encBackupIdx, encBackupIdx + 1800).includes('importers.importJSON(parsed)'), '.fuin içe aktarım FuinImporters.importJSON ile normalize edilmelidir');

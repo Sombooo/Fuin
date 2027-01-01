@@ -476,6 +476,8 @@ test('10. Deep Security Audit Fixes (SEC-01..SEC-05: Backup Auth, Symlink Defens
       const genState = { idx: 0 };
       const confirmCountState = { count: 0 };
       const diskState = { recovery: null, master: null, exported: null };
+      const isSessionUnlocked = () => Boolean(master);
+      const hasMainVaultSession = () => false;
       ${appJs.slice(startIdx, endIdx)}
       ${appJs.slice(regenIdx, regenEnd)}
       ${kitFnMatch[0]}

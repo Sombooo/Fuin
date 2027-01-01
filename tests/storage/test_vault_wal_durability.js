@@ -83,7 +83,10 @@ Module.prototype.require = function(id) {
         }
       },
       ipcMain: {
-        handle: (ch, fn) => { mainHandlers[ch] = fn; },
+        handle: (ch, fn) => {
+          const trustedEv = { senderFrame: { url: require('url').pathToFileURL(path.join(__dirname, '..', '..', 'renderer', 'index.html')).href } };
+          mainHandlers[ch] = (ev, ...args) => fn(ev == null ? trustedEv : ev, ...args);
+        },
         on: () => {}
       },
       dialog: {},

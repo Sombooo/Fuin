@@ -22,6 +22,7 @@ const os     = require('os');
 const fs     = require('fs');
 const path   = require('path');
 const syncCrypto = require('./sync-v2-crypto.js');
+const attachmentService = require('./services/attachmentService.js');
 
 // ── CONSTANTS ─────────────────────────────────────────────────────────────────
 const DEFAULT_LAN_PORT     = 8765;
@@ -366,6 +367,9 @@ function normalizeEntry(entry) {
   if (Object.prototype.hasOwnProperty.call(safeBase, 'customFields')) {
     safeBase.customFields = sanitizeCustomFields(safeBase.customFields);
   }
+  if (Object.prototype.hasOwnProperty.call(safeBase, 'attachments')) {
+    safeBase.attachments = attachmentService.normalizeAttachments(safeBase.attachments);
+  }
 
   const sanitized = {
     ...safeBase,
@@ -387,7 +391,7 @@ function normalizeEntry(entry) {
  * @returns {object}
  */
 function createHistorySnapshot(entry) {
-  const { history, ...snapshot } = entry;
+  const { history, attachments, ...snapshot } = entry;
   return {
     ...snapshot,
     archivedAt: Date.now()
@@ -462,6 +466,8 @@ function areCoreFieldsEqual(a, b) {
     (a.passkeyPrivateKey || '') === (b.passkeyPrivateKey || '') &&
     JSON.stringify(a.tags || []) === JSON.stringify(b.tags || []) &&
     JSON.stringify(a.customFields || []) === JSON.stringify(b.customFields || []) &&
+    JSON.stringify((Array.isArray(a.attachments) ? a.attachments : []).map(x => `${x.id}|${x.name}|${x.size}|${x.sha256 || ''}`)) ===
+      JSON.stringify((Array.isArray(b.attachments) ? b.attachments : []).map(x => `${x.id}|${x.name}|${x.size}|${x.sha256 || ''}`)) &&
     Boolean(a.fav) === Boolean(b.fav) &&
     (a.deletedAt || null) === (b.deletedAt || null) &&
     Boolean(a.isDeleted) === Boolean(b.isDeleted)
@@ -1322,7 +1328,7 @@ class EphemeralServer {
     req.on('data', chunk => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buf.length;
-      if (totalBytes > 5 * 1024 * 1024) { // Strict 5MB byte guard
+      if (totalBytes > 18 * 1024 * 1024) { // Strict 18MB byte guard (supports 8MB raw attachments + base64/JSON/AEAD)
         destroyed = true;
         chunks.length = 0;
         releaseInFlight();

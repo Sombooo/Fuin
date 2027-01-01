@@ -92,6 +92,21 @@ try {
 
   const known = extBridge.getKnownExtensionIds(mockApp);
   report('3.5 getKnownExtensionIds loads persistent registered origin', known.chromeOrigins.includes(`chrome-extension://${validId}/`));
+
+  // Test popup.html fallback version matches manifest.json & Chrome MV3 ZIP builder output
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const manifestJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'browser-extension', 'manifest.json'), 'utf8'));
+  const popupHtml = fs.readFileSync(path.join(repoRoot, 'browser-extension', 'popup.html'), 'utf8');
+  report('3.6 popup.html fallback version matches manifest.json', popupHtml.includes(`<span id="extVersion">v${manifestJson.version}</span>`));
+
+  const { buildChromeManifest } = require(path.join(repoRoot, 'scripts', 'build-extension-zips.js'));
+  const chromeManifest = JSON.parse(buildChromeManifest(JSON.stringify(manifestJson)).toString('utf8'));
+  report(
+    '3.7 Chrome manifest strips background.scripts and browser_specific_settings',
+    chromeManifest.version === manifestJson.version &&
+      !(chromeManifest.background && 'scripts' in chromeManifest.background) &&
+      !('browser_specific_settings' in chromeManifest)
+  );
 } finally {
   try {
     fs.rmSync(mockSandboxDir, { recursive: true, force: true });
